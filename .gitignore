@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Scratch (default LAB_SP): venvs, stores, live outputs, upstream extract. Never in the repo.
+scratch/
+
+# Data and secrets never belong here (data: the epex-forecast-data repository; the ENTSO-E key stays in scratch)
+*.json.gz
+*.parquet
+*.npz
+.env
+.secret

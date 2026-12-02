@@ -1,0 +1,16 @@
+holidays
+pandas
+matplotlib
+numpy
+aiohttp
+astral
+fastapi[standard]
+lightgbm
+scipy
+entsoe-py>=0.7.10
+
+
+# Testing dependencies
+pytest
+pytest-asyncio
+httpx
