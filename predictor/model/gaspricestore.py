@@ -1,4 +1,5 @@
 import asyncio
+import os
 import logging
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
@@ -15,7 +16,7 @@ log = logging.getLogger(__name__)
 
 THE_API_URL = "https://api.tradinghub.eu/api/dataexport/xmlexport"
 # THE asks every automated client to identify itself
-THE_USER_AGENT = "EpexPredictor (+https://github.com/b3nn0/EpexPredictor)"
+THE_USER_AGENT = os.getenv("EPEXPREDICTOR_USER_AGENT", "epex-forecast-lab/1.0 (gas price fetcher)")
 # A gas day runs from 06:00 to 06:00 German local time
 GASDAY_START_HOUR = 6
 

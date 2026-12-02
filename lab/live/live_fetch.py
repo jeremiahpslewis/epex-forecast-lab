@@ -260,13 +260,11 @@ async def published_today(region, d: date) -> dict:
 
 
 async def fetch_stores(d: date, only=None) -> dict:
-    from predictor.model import gaspricestore
     from predictor.model.gaspricestore import GasPriceStore
     from predictor.model.pricestore import PriceStore
     from predictor.model.priceregion import PriceRegionName
     from predictor.model.residualload import GenerationForecastStore, GridWeatherStore
     from predictor.model.weatherstore import WeatherStore
-    gaspricestore.THE_USER_AGENT = "research-forecast"   # generic client name
     log: dict = {"weather": {}, "prices": {}, "gas": {}}
     de = PriceRegionName.DE.to_region()
     now = datetime.now(timezone.utc)

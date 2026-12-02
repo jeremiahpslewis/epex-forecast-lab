@@ -103,11 +103,11 @@ quarter-hour prices.
   learning model" without written consent. The lab trains on prices. It does so as a CC BY licensee of SMARD data, not
   as an EPEX contracting party, so the clause does not bind it on its face. Whether EPEX could assert rights through
   SMARD's republication is the question that HEDWIG is meant to settle.
-- **The installed API service serves realised prices.** "We do not redistribute prices" holds for both repositories, but
-  not for the app's API. `/prices` and `/prices_short` fill elapsed slots with actual prices (up to about 90 days back),
-  `/eval_plot` draws actual against predicted, and `install/bin/run-api.sh` binds to `0.0.0.0:8000`. For the eight
-  Energy-Charts zones this is CC BY redistribution and needs the attribution below. For any price that came from the
-  ENTSO-E fallback, it is re-use of data not on ENTSO-E's free list.
+- **The installed API service serves forecasts only** (changed 2026-12-02). Upstream's `/prices` and `/prices_short`
+  filled elapsed slots with actual prices and `/eval_plot` drew actual against predicted, while `install/bin/run-api.sh`
+  binds to `0.0.0.0:8000`. The API now returns only slots after the last known price, refuses evaluation mode and
+  disables `/eval_plot`. Setting `EPEXPREDICTOR_SERVE_ACTUALS=1` restores upstream's behaviour; that is for private use
+  only, since for any price from the ENTSO-E fallback it would be re-use of data not on ENTSO-E's free list.
 
 ## Required actions
 
@@ -134,10 +134,8 @@ Things not to do:
 - Do not publish per-slot (quarter-hour) errors, residuals or "actual" columns next to forecasts. Together they
   reproduce the prices. Publish only daily aggregates such as MAE and rMAE.
 - Do not paste EPEX rules, conditions or other EPEX documents into either repository.
-- Do not expose the app API (`0.0.0.0:8000`) publicly as it stands. If it is exposed, either serve forecasts only (no
-  filled actuals, no `eval_plot` actuals) or add the SMARD / Energy-Charts attribution and run it without an ENTSO-E key,
-  so that no ENTSO-E price is served. The API description in `predictor/api/priceapi.py` currently says prices are
-  "provided under CC-BY-4.0 by energy-charts.info and ENTSO-E". The ENTSO-E half is not correct for day-ahead prices.
+- Do not set `EPEXPREDICTOR_SERVE_ACTUALS=1` on an API instance that others can reach. The API's description now
+  credits SMARD / Energy-Charts and Open-Meteo and no longer claims that ENTSO-E prices are CC BY.
 - Do not enable `EPEXPREDICTOR_USE_NORDPOOL` for anything published without a Nord Pool licence.
 - Do not use Energy-Charts `/price` for zones outside its CC BY list. Those zones are "for private and internal use only",
   in raw or derived form. All eight zones in use today are on the list. Check again before adding a zone.
@@ -152,8 +150,8 @@ Commercial-tier triggers:
   licence grants no rights, and a commercial licence from Mistral AI is needed.
 - **Energy-Charts.** Higher rate limits ("commercial access") need contact with Fraunhofer ISE. The app's 31 s spacing
   keeps it under the limit of 2 per minute.
-- **THE.** Change the app's User-Agent from upstream's `EpexPredictor (+https://github.com/b3nn0/EpexPredictor)` to one
-  that names this lab, since THE requires the User-Agent to identify the retrieving system.
+- **THE.** Done 2026-12-02: the app and the lab send `epex-forecast-lab/1.0 (...)` instead of upstream's User-Agent.
+  `EPEXPREDICTOR_USER_AGENT` overrides it, for example to add a contact address on a deployment.
 
 Open items: verify the THE data-use terms, the Nord Pool public data-portal terms and the Bundesnetzagentur website terms
 for the gas page, and re-check SMARD once HEDWIG is decided.

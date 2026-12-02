@@ -24,7 +24,7 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 SP = os.path.realpath(os.environ.get("LAB_SP", os.path.join(REPO, "scratch")))   # scratch: venvs, stores, outputs (README, LAB_SP)
 OUT = f"{SP}/mosmix"
 BASE = "https://api.brightsky.dev"
-UA = {"User-Agent": "research-backtest", "accept": "application/json"}
+UA = {"User-Agent": os.getenv("EPEXPREDICTOR_USER_AGENT", "epex-forecast-lab/1.0 (MOSMIX logger)"), "accept": "application/json"}
 COLUMNS = ["timestamp", "source_id", "precipitation", "pressure_msl", "sunshine", "temperature", "wind_direction", "wind_speed",
            "cloud_cover", "dew_point", "relative_humidity", "visibility", "wind_gust_direction", "wind_gust_speed", "condition",
            "precipitation_probability", "precipitation_probability_6h", "solar", "icon", "source_id_req", "fetched_utc"]

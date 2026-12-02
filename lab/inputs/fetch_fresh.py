@@ -51,14 +51,12 @@ os.environ["EPEXPREDICTOR_DATADIR"] = STORES
 os.environ.pop("EPEXPREDICTOR_ENTSOE_API_KEY", None)
 sys.path.insert(0, REPO)
 
-from predictor.model import gaspricestore  # noqa: E402
 from predictor.model.gaspricestore import GasPriceStore  # noqa: E402
 from predictor.model.pricestore import PriceStore  # noqa: E402
 from predictor.model.priceregion import PriceRegionName  # noqa: E402
 from predictor.model.residualload import GenerationForecastStore, GridWeatherStore  # noqa: E402
 from predictor.model.weatherstore import WeatherStore  # noqa: E402
 
-gaspricestore.THE_USER_AGENT = "research-backtest"   # generic client name
 ZONES = ["DE", "AT", "BE", "FR", "NL", "SE4", "DK1", "DK2"]
 VSTART = date(2026, 11, 1)
 VEND = date.fromisoformat(sys.argv[1]) if len(sys.argv) > 1 else date(2026, 11, 28)

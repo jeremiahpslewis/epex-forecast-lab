@@ -256,7 +256,7 @@ class TestRegionPriceManagerPrices:
         # Add cached prices
         base_time = datetime(2025, 11, 1, tzinfo=timezone.utc)
         manager.cachedprices = pd.DataFrame({"price": [10.0, 11.0]}, index=pd.to_datetime([base_time, base_time + timedelta(minutes=15)]))
-        manager.last_known_price = base_time + timedelta(hours=1)
+        manager.last_known_price = base_time - timedelta(minutes=15)   # all slots are forecasts
 
         # Mock update_in_background to do nothing
         manager.update_in_background = AsyncMock()
@@ -281,7 +281,7 @@ class TestRegionPriceManagerPrices:
         # Add cached prices
         base_time = datetime(2025, 11, 1, tzinfo=timezone.utc)
         manager.cachedprices = pd.DataFrame({"price": [10.0]}, index=pd.to_datetime([base_time,]))
-        manager.last_known_price = base_time + timedelta(hours=1)
+        manager.last_known_price = base_time - timedelta(minutes=15)   # all slots are forecasts
 
         manager.update_in_background = AsyncMock()
 
@@ -310,7 +310,7 @@ class TestRegionPriceManagerPrices:
             base_time + timedelta(minutes=30),
             base_time + timedelta(minutes=45)
         ]))
-        manager.last_known_price = base_time + timedelta(hours=2)
+        manager.last_known_price = base_time - timedelta(minutes=15)   # all slots are forecasts
 
         manager.update_in_background = AsyncMock()
 
@@ -339,7 +339,7 @@ class TestRegionPriceManagerPrices:
             {"price": [10.0, 12.0, 14.0, 16.0, nan, nan, nan, nan]},
             index=pd.to_datetime([base_time + timedelta(minutes=15 * i) for i in range(8)])
         )
-        manager.last_known_price = base_time
+        manager.last_known_price = base_time - timedelta(minutes=15)   # all slots are forecasts
         manager.update_in_background = AsyncMock()
 
         long = await manager.prices(start_ts=base_time, format=OutputFormat.LONG)
@@ -350,6 +350,53 @@ class TestRegionPriceManagerPrices:
         assert [p.total for p in long.prices] == [10.0, 12.0, 14.0, 16.0]
         assert short.t == [10.0, 12.0, 14.0, 16.0]
         assert [p.total for p in hourly.prices] == [13.0]
+
+
+class TestForecastsOnly:
+    """Realised prices are never served unless EPEXPREDICTOR_SERVE_ACTUALS=1 (docs/DATA_LICENCES.md)."""
+
+    @staticmethod
+    def _manager(sample_region):
+        manager = RegionPriceManager(PriceRegionName.DE, sample_region)
+        base_time = datetime(2025, 11, 1, tzinfo=timezone.utc)
+        idx = pd.to_datetime([base_time + timedelta(minutes=15 * i) for i in range(8)])
+        manager.cachedprices = pd.DataFrame({"price": [1.0, 2.0, 3.0, 4.0, 10.0, 12.0, 14.0, 16.0]}, index=idx)
+        manager.cachedeval = manager.cachedprices.copy()
+        manager.last_known_price = base_time + timedelta(minutes=45)   # first four slots are known prices
+        manager.update_in_background = AsyncMock()
+        return manager, base_time
+
+    @pytest.mark.asyncio
+    async def test_known_prices_are_left_out(self, sample_region):
+        manager, base_time = self._manager(sample_region)
+        long = await manager.prices(start_ts=base_time, format=OutputFormat.LONG)
+        short = await manager.prices(start_ts=base_time, format=OutputFormat.SHORT)
+        hourly = await manager.prices(start_ts=base_time, hourly=True, format=OutputFormat.LONG)
+        assert [p.total for p in long.prices] == [10.0, 12.0, 14.0, 16.0]
+        assert short.t == [10.0, 12.0, 14.0, 16.0]
+        assert [p.total for p in hourly.prices] == [13.0]
+
+    @pytest.mark.asyncio
+    async def test_evaluation_mode_is_refused(self, sample_region):
+        from fastapi import HTTPException
+        manager, base_time = self._manager(sample_region)
+        with pytest.raises(HTTPException) as e:
+            await manager.prices(start_ts=base_time, evaluation=True)
+        assert e.value.status_code == 400
+
+    def test_eval_plot_is_disabled(self, client):
+        assert client.get("/eval_plot").status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_serve_actuals_restores_known_prices(self, sample_region, monkeypatch):
+        import predictor.api.priceapi as api
+        monkeypatch.setattr(api, "SERVE_ACTUALS", True)
+        manager, base_time = self._manager(sample_region)
+        long = await manager.prices(start_ts=base_time, format=OutputFormat.LONG)
+        assert [p.total for p in long.prices] == [1.0, 2.0, 3.0, 4.0, 10.0, 12.0, 14.0, 16.0]
+
+    def test_description_has_no_entsoe_price_claim(self):
+        assert "ENTSO-E" not in app.description and "SMARD" in app.description
 
 
 class TestRegionPriceManagerUpdateDataIfNeeded:
