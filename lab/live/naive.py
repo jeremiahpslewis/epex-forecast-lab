@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(
 from common import boot  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))   # lab checkout root
-SP = os.environ.get("LAB_SP", os.path.join(REPO, "scratch"))   # scratch: venvs, stores, outputs (README, LAB_SP)
+SP = os.path.realpath(os.environ.get("LAB_SP", os.path.join(REPO, "scratch")))   # scratch: venvs, stores, outputs (README, LAB_SP)
 TZ = "Europe/Berlin"
 
 

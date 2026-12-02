@@ -52,7 +52,7 @@ import numpy as np
 import pandas as pd
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))   # lab checkout root
-SP = os.environ.get("LAB_SP", os.path.join(REPO, "scratch"))   # scratch: venvs, stores, outputs (README, LAB_SP)
+SP = os.path.realpath(os.environ.get("LAB_SP", os.path.join(REPO, "scratch")))   # scratch: venvs, stores, outputs (README, LAB_SP)
 BUCKET = "openmeteo"
 CACHE = f"{SP}/s3cache"
 THREADS = int(os.environ.get("S3W_THREADS", "1"))      # >1 hangs (s3fs async in several threads); files are read concurrently instead

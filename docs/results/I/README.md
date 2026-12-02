@@ -104,7 +104,7 @@ the model (`ORACLE_TS=0`). Each cell is the change against the champion.
 - **Manual morning check (11-27, 07:00–10:45 UTC, network only, about 5 min, never inside a heavy slot):**
 
   ```
-  SP=/tmp/claude-0/-home-user-EpexPredictor/d6125cc0-c431-5b93-a06f-0110cd871ab6/scratchpad
+  SP=$SP
   $SP/venv/bin/python -I research/coupled-auction/io_min/team/I/entsoe_probe.py $SP
   grep "D=2026-11-28" $SP/team/I/probe/entsoe_probe.log
   ```

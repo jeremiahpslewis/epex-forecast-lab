@@ -18,7 +18,7 @@ Files (all in the scratchpad, none in the repo):
 import argparse, asyncio, json, os, shutil, sys, time
 import numpy as np, pandas as pd
 
-SP = sys.argv[1]
+SP = os.path.realpath(sys.argv[1])
 os.environ["LAB_SP"] = SP
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # lab/inputs (s3_weather.py)
 import s3_weather as s  # noqa: E402

@@ -1,12 +1,14 @@
-> Migrated verbatim from the fork jeremiahpslewis/EpexPredictor at 489a6b8, `research/coupled-auction/io_min/team/E/LIVE.md`. Paths and commands inside refer to the fork's layout and scratch; `docs/MIGRATION.md` maps them to this repository.
+> Migrated from the fork at 489a6b8 (deleted 2026-12-02; provenance in `docs/MIGRATION.md`), `research/coupled-auction/io_min/team/E/LIVE.md`: verbatim, except that the fork session's scratch path is written `$SP`. Paths and commands inside refer to the fork's layout and scratch; `docs/MIGRATION.md` maps them to this repository.
+>
+> **Current commands are in [`docs/RUNBOOK.md`](RUNBOOK.md).** The commands below are the fork's, kept as the record. One correction (S review, 2026-12-02): the fork's lock was removed by `atexit`, which does not run on SIGKILL or on an unhandled SIGTERM, so a killed run could leave a stale lock. The lab's `live_forecast.py` writes its PID into the lock, treats a lock with a dead PID as stale, and on SIGTERM/SIGINT kills its children's process groups and releases the lock.
 
 # Daily live forecast (team E)
 
 ## Command (morning of D-1, machine otherwise idle, start ~09:30 UTC, CET gate 11:00 UTC)
 
 ```
-SP=/tmp/claude-0/-home-user-EpexPredictor/d6125cc0-c431-5b93-a06f-0110cd871ab6/scratchpad
-cd /home/user/EpexPredictor/research/coupled-auction/io_min/team/E
+SP=$SP
+cd <fork checkout>/research/coupled-auction/io_min/team/E
 SP=$SP $SP/tsvenv/bin/python live_forecast.py --day 2026-11-28
 ```
 

@@ -3,7 +3,7 @@
 > **Night command, coordinator, about 00:05 UTC on 2026-11-28 (after the Open-Meteo reset at 00:00:54).**
 > One command, network only, about 15-25 min:
 > ```
-> SP=/tmp/claude-0/-home-user-EpexPredictor/d6125cc0-c431-5b93-a06f-0110cd871ab6/scratchpad; cd /home/user/EpexPredictor/research/coupled-auction/io_min/team/E && SP=$SP $SP/tsvenv/bin/python fetch_wf16.py --prefetch-day 2026-11-29 2>&1 | tee -a $SP/wf16_backfill.log
+> SP=$SP; cd <fork checkout>/research/coupled-auction/io_min/team/E && SP=$SP $SP/tsvenv/bin/python fetch_wf16.py --prefetch-day 2026-11-29 2>&1 | tee -a $SP/wf16_backfill.log
 > ```
 > 1. **Prefetch.** It first runs `live_fetch.py` for D = 2026-11-29, grid first, into the persistent live store
 >    (log `$SP/live/prefetch/2026-11-29_HHMM.log`). The 11-28 09:15 live run then has a same-night weather fetch to

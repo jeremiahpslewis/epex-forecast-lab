@@ -28,7 +28,10 @@ mkdir -p "$tmp/x"
 git -C "$tmp/src" archive FETCH_HEAD predictor LICENSE | tar -x -C "$tmp/x"
 
 if [ -e "$DEST/predictor" ]; then
-    if diff -r -x __pycache__ "$tmp/x/predictor" "$DEST/predictor" >/dev/null; then
+    # bytecode caches are not upstream's code: remove them before comparing (the lab runs upstream with -B /
+    # PYTHONDONTWRITEBYTECODE=1, so they should not come back)
+    find "$DEST/predictor" -type d -name __pycache__ -prune -exec rm -rf {} +
+    if diff -r "$tmp/x/predictor" "$DEST/predictor" >/dev/null; then
         echo "ok: $DEST/predictor already equals upstream $SHA (not touched)"
     else
         echo "DIFFERENT: $DEST/predictor does not equal upstream $SHA; left as is" >&2
@@ -37,8 +40,15 @@ if [ -e "$DEST/predictor" ]; then
 else
     mkdir -p "$DEST"
     cp -a "$tmp/x/predictor" "$DEST/predictor"
-    cp -a "$tmp/x/LICENSE" "$DEST/LICENSE"
     echo "fetched upstream $SHA -> $DEST/predictor"
+fi
+# upstream's licence travels with its code: put it next to the extract whenever it is missing (also on an old extract)
+if [ ! -e "$DEST/LICENSE" ]; then
+    cp -a "$tmp/x/LICENSE" "$DEST/LICENSE"
+    echo "added upstream LICENSE -> $DEST/LICENSE"
+elif ! cmp -s "$tmp/x/LICENSE" "$DEST/LICENSE"; then
+    echo "DIFFERENT: $DEST/LICENSE does not equal upstream's LICENSE at $SHA; left as is" >&2
+    exit 1
 fi
 
 mkdir -p "$PKG"

@@ -1,4 +1,4 @@
-> Migrated verbatim from the fork jeremiahpslewis/EpexPredictor at 489a6b8, `research/coupled-auction/io_min/team/TRIALS.md`. Paths and commands inside refer to the fork's layout and scratch; `docs/MIGRATION.md` maps them to this repository.
+> Migrated from the fork at 489a6b8 (deleted 2026-12-02; provenance in `docs/MIGRATION.md`), `research/coupled-auction/io_min/team/TRIALS.md`: verbatim, except that the fork session's scratch path is written `$SP`. Paths and commands inside refer to the fork's layout and scratch; `docs/MIGRATION.md` maps them to this repository.
 
 # Trials log (every comparison tried; S keeps it complete, each agent appends its own rows)
 

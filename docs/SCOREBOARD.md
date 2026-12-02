@@ -1,4 +1,4 @@
-> Migrated verbatim from the fork jeremiahpslewis/EpexPredictor at 489a6b8, `research/coupled-auction/io_min/team/SCOREBOARD.md`. Paths and commands inside refer to the fork's layout and scratch; `docs/MIGRATION.md` maps them to this repository.
+> Migrated from the fork at 489a6b8 (deleted 2026-12-02; provenance in `docs/MIGRATION.md`), `research/coupled-auction/io_min/team/SCOREBOARD.md`: verbatim, except that the fork session's scratch path is written `$SP`. Paths and commands inside refer to the fork's layout and scratch; `docs/MIGRATION.md` maps them to this repository. The 2026-12-03 row and the 2026-12-02 residual-load line come from the fork's later commit 9e670f4 (added 2026-12-02).
 
 # Scoreboard (S keeps it). Last update: 2026-11-27 12:10 UTC
 
@@ -69,6 +69,7 @@ blend MAE ranged from about 0.4 to 3.2 on the stored days); the table is a runni
 | 2026-11-30 (Mon) | | | | | | — | not issued (work paused by the user) |
 | 2026-12-01 (Tue) | 3.657 | 0.972 | 0.979 | 0.923 | +0.006 | 11-30 09:32 | inputs from the 00:15 UTC snapshot (morning fetch timed out; fixed since, 1d50abf); hashes in `E/live/2026-12-01.md` |
 | 2026-12-02 (Wed) | 2.889 | 1.400 | 1.364 | 1.219 | −0.036 | 12-01 09:28 | fresh fetch, all weather from the Open-Meteo API; hashes in `E/live/2026-12-02.md` |
+| 2026-12-03 (Thu) | | | | | | 12-02 09:26 | fresh fetch, all weather from the Open-Meteo API; first day with `matchedifs` and upstream (9c0c17c) shadows; hashes in `E/live/2026-12-03.md` |
 | **mean, 4 days** | 2.673 | 1.027 | 1.025 | 0.977 | −0.003 | | |
 
 Members on 2026-11-29: app 1.013 / 1.000 / 1.027; champion 0.992 / 0.977 / 1.009; `matched` 0.966 / 0.914 / 0.966.
@@ -76,6 +77,7 @@ Residual load 2026-11-28 (GW MAE): champion trees 2.05, mixed 1.35; `matched` tr
 Residual load 2026-11-29 (GW MAE): champion trees 1.86, mixed 1.29; `matched` trees 2.13, mixed 1.23 (wind under-forecast ~2.5 GW, stale weather).
 Members on 2026-12-02: app 1.955 / 1.421 / 1.554; champion 1.590 / 1.464 / 1.518; `matched` 1.090 / 1.387 / 1.459.
 Residual load 2026-12-01 (GW MAE): champion trees 0.93, mixed 1.01; `matched` trees 1.00, mixed 1.06.
+Residual load 2026-12-02 (GW MAE): champion trees 1.49, mixed 1.50; `matched` trees 3.15, mixed 2.13 (`matched` d2 wind boosters under-forecast wind by 3.05 GW; its price blend was still the best of the three that day).
 
 Members on 2026-11-28 (trees / Timestral / market route): app 0.803 / 1.032 / 0.833; champion 0.950 / 1.070 / 0.841;
 `matched` 0.931 / 1.127 / 0.866. Residual-load scores follow on 11-29.

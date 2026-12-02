@@ -47,6 +47,8 @@ import json
 import logging
 import os
 import sys
+
+os.environ.pop("EPEXPREDICTOR_ENTSOE_API_KEY", None)   # upstream runs on energy-charts data only; no credential here
 import time
 from datetime import date, datetime, timedelta, timezone
 
@@ -54,7 +56,7 @@ import numpy as np
 import pandas as pd
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))   # lab checkout root
-SP = os.environ.get("LAB_SP", os.path.join(REPO, "scratch"))   # scratch: venvs, stores, outputs (README, LAB_SP)
+SP = os.path.realpath(os.environ.get("LAB_SP", os.path.join(REPO, "scratch")))   # scratch: venvs, stores, outputs (README, LAB_SP)
 LIVE = os.environ.get("FAITHFUL_LIVE", "") == "1"
 # backtest: the harness pinned at 37978d1; live: the working-tree harness (the only one with the FAITHFUL_LIVE path)
 SNAP = (f"{REPO}/lab/harness/faithful_bt.py" if LIVE

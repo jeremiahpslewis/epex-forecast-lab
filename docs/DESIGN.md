@@ -17,12 +17,12 @@ Three properties matter more than any single model:
    stored before the gate. Backtests are used to reject ideas cheaply, never to promote them.
 2. **The judge is separate from the contestants.** The research agent cannot change the harness, the scorer, the
    promotion rule or the stored record. Those change only through a pull request the user approves.
-3. **Many candidates run at once.** Daily errors are noisy, so a single candidate needs weeks to be judged. The lab gets
+3. **Many candidates run at once.** Daily errors are noisy, so a single candidate needs months to be judged. The lab gets
    its learning rate from running many shadows in parallel, not from deciding faster.
 
 ## 2. What exists now (2026-12-02)
 
-- **App** (`predictor/`): the deployed ensemble from the fork jeremiahpslewis/EpexPredictor. It has three members (a
+- **App** (`predictor/`): the deployed ensemble, carried over from a fork that has since been deleted. It has three members (a
   LightGBM tree model, Timestral and a market route) and an equal-thirds blend, built on upstream b3nn0/EpexPredictor.
   On the 79 stored days it is about 35% more accurate than upstream (`docs/UPSTREAM.md`).
 - **Harness** (`lab/harness/faithful_bt.py`): reruns the app exactly as it would have run at the gate, with weather
@@ -47,7 +47,7 @@ A **component** is anything that produces a forecast or changes one:
 - an input model (residual load: base, `matched`, `matchedifs`);
 - a combination rule (equal thirds, the dynamic weights in section 5).
 
-The registry (`lab/registry.yaml`) lists every component with:
+The registry (`lab/registry.yaml`, to be created in phase 2) lists every component with:
 
 | Field | Meaning |
 |---|---|
@@ -64,74 +64,173 @@ A component enters as a **shadow**: it runs in the daily live cycle and builds a
 the issued forecast. The live cycle runs every non-retired component, within the compute limits in section 7. If the
 limits bind, the oldest shadows whose evidence is still inconclusive are paused first.
 
+**Identity.** A shadow is pinned to a commit. Any change to its code or settings makes a new component with a new id
+and a record that starts from zero.
+
+**Two kinds of shadow.**
+
+- **Free shadows** are computed from forecasts that are already stored: combination rules, corrections and member
+  subsets. They cost nothing, so there can be many.
+- **Pipeline shadows** need their own model run, for example a new input model or a new member, and are limited by
+  compute (section 7).
+
+**Frozen inputs.** Pipeline shadows do not have to finish before the gate. The forecast cycle writes a snapshot of all
+inputs as they stood at the gate and pushes its SHA-256 before the gate, together with the team forecast. A shadow is
+then run on that frozen snapshot with a pinned commit. The harness is deterministic given both, which has been verified
+bit for bit for every component except the app's wall-clock-dependent path. So a shadow run in the afternoon is as much
+a forward forecast as one issued at 11:00. The team forecast is issued and hashed first, and shadows never delay it.
+
+**Plug-in interface (phase 2).** Today the residual-load variants are `--rl-variant` flags inside
+`lab/harness/faithful_bt.py`, which the research agent may not edit. Before the research loop starts, components move
+behind an interface outside the harness, so that adding a shadow never touches the judge.
+
 ## 4. Promotion and retirement: a sequential test on the forward record
 
-**What is measured.** For a candidate c against the current team forecast T, the daily loss difference is
+**What is compared.** A candidate is never compared alone with the team forecast. The test compares the team forecast
+with the candidate included against the team forecast as it stands (T). The inclusion rule is fixed in the registry
+when the candidate is registered, by component type:
 
-    d_t = MAE_t(c) - MAE_t(T)
+| Type | "T with c" means |
+|---|---|
+| Input model (for example a residual-load variant) | the full pipeline with the input swapped in |
+| Price member | the current combination with c added: weight 1/(K+1) under equal weights, or the prior weight under dynamic weights |
+| Combination rule | the rule applied to the active members |
 
-with MAE in ct/kWh over the quarter hours of day t. Negative values mean the candidate is better.
+This matters because a member that is worse than the blend on its own can still improve the blend. On 2026-12-02 all
+three members scored 1.46–1.59 ct/kWh and their blend 1.36.
 
-**Dependence between days.** Neighbouring days share weather regimes and fuel prices, so the daily differences are
-autocorrelated. The test therefore works on non-overlapping 7-day block means of d_t, which are close to independent at
-the scale seen in the stored data. Each block mean is clipped to [-B, B] with B = 1.5 ct/kWh, which bounds the influence
-of single crisis days. B is fixed now and not tuned.
+Every member forecast is stored, so "T with c" and T are recomputed for each day from stored forecasts, using the T that
+was in force on that day. When T changes after a promotion or demotion, the running sequences carry on against the new
+T. The estimand is the running average of the daily conditional improvement over whichever T was in force. Promotions do
+not reset other candidates' records.
 
-**The test.** On the clipped block means the lab maintains an always-valid confidence sequence, a betting-style
-(empirical-Bernstein) sequence at level 90%. It is updated after every completed block and may be inspected at any time
-without a peeking penalty. This replaces the hold-out logic used so far: checking every day is legitimate by
-construction.
+**Daily loss difference.**
 
-**Decisions**, each logged with the sequence at the time it is taken:
+    d_t = MAE_t(T with c) - MAE_t(T)
+
+MAE is in ct/kWh over the quarter hours of day t, and negative values mean the candidate helps.
+
+Missing days are handled as follows:
+
+- **The whole cycle failed** (for example 11-30): the day is excluded for every component and logged.
+- **The candidate failed and T was issued:** the candidate is scored as what its own fallback would have produced (the
+  base input for an input model; T itself for a member or a combination rule, so d_t = 0).
+- **Frequent failure:** a candidate that fails on more than 5% of days is retired, whatever its score. Failing on hard
+  days therefore cannot help a record.
+
+**Blocks and clipping.** Neighbouring days share weather regimes and fuel prices, so the test runs on non-overlapping
+7-day block means of d_t. For each block the lab reports the lag-1 autocorrelation of the block means. If it exceeds 0.3
+on the first 12 blocks, the lab switches to 14-day blocks for all components.
+
+Block means are clipped to [-B, B], and the estimand is the mean of the clipped block means. B is fixed now at 4 block
+standard deviations, as measured on the stored days. The daily difference between two good variants has an effective
+standard deviation of about 0.20 ct/kWh, which gives about 0.08 per 7-day block, so B = 0.35 ct/kWh. A larger B only
+costs power: an earlier draft used B = 1.5, about 20 block standard deviations, which would have made a 3% gain
+undetectable for years.
+
+**The test.** For each candidate the lab maintains an always-valid empirical-Bernstein confidence sequence (Waudby-Smith
+and Ramdas) on the clipped block means. It is updated after every completed block and may be inspected at any time
+without a peeking penalty.
+
+- **Bet size.** The bet size of the underlying betting process is a predictable choice. It is set from the candidate's
+  backtest estimate, which costs no validity and puts the stored days to legitimate use.
+- **Spending α across the stream.** Candidates are numbered in order of registration, and candidate k gets level
+  α_k = α · 6 / (π² k²), with α = 0.10. That keeps the overall chance of any false promotion below 10% however many
+  shadows are tried.
+
+**Decisions.** Each decision is logged with its sequence.
 
 | Decision | Rule |
 |---|---|
-| Promote (shadow → active) | the upper bound of the sequence is below 0 |
-| Retire (shadow → retired) | the lower bound is above -δ with δ = 0.02 ct/kWh (it cannot be meaningfully better), or no decision after 26 blocks (about 6 months) |
-| Demote (active → retired) | the same test is applied to each active component's marginal contribution: the team forecast with the component, against the team forecast with it removed and the remaining weights renormalised. The component is retired when that contribution's lower bound is above 0 |
+| Promote (shadow → active) | upper bound below 0 |
+| Retire for futility | lower bound above -δ, with δ = 0.05 ct/kWh: the candidate cannot be worth δ |
+| Retire for timeout | 39 blocks (9 months) without a decision |
+| Demote (active → retired) | the same sequence, run on the active component's contribution (T against T without it), shows harm (lower bound above 0) or futility (lower bound above -δ after at least 26 blocks) |
 
-**What this costs in time.** From the stored days, the daily difference between two good variants has an effective
-standard deviation of about 0.20 ct/kWh. A fixed-length test would need about 45 days to detect a 0.05 ct/kWh gain (3%).
-An always-valid sequence costs roughly 1.5–2 times that, so about 2–3 months. A 0.17 ct/kWh gain (10%) shows up in about
-3–4 weeks. This is why the lab runs many shadows at once.
+Demotions happen one component at a time.
 
-**Multiplicity.** Each candidate is tested against T, at level 90%. With many shadows some false promotions will happen.
-They are caught by the demotion test, which keeps running on every active component. The promotion log reports the
-number of tests run, so the false-promotion rate can be read off.
+**Cost of demotion checks.**
 
-## 5. Combination: dynamic Bayesian weights
+- **Price members and combination rules:** the leave-one-out comparison can be computed after the fact from stored
+  forecasts. With dynamic weights, renormalising the remaining weights is an approximation, and the log says so.
+- **Input models:** they have no after-the-fact counterpart. After a swap, the replaced input keeps running as a
+  reference shadow for 26 blocks so that its contribution can be measured.
 
-The active price members are combined with **dynamic model averaging**: weights that are posterior probabilities with
-forgetting (Raftery, Kárný and Ettler, 2010), mixed with a share of equal weights.
+**Reported effects.** Effects of promoted components are reported shrunk towards zero (the selection bias of winners),
+not as raw means.
 
-**Daily update** for active members k = 1..K:
+**What this costs in time.** With block standard deviation 0.08, B = 0.35 and α_k around 0.02:
 
-    prior_t(k) ∝ w_{t-1}(k) ^ α                          (forgetting, 0 < α ≤ 1)
-    post_t(k)  ∝ prior_t(k) · L_t(k) ^ τ                 (tempered likelihood)
-    w_t(k)     = (1 - ε) · post_t(k) + ε / K             (shrinkage to equal weights)
-    forecast   = Σ_k w_t(k) · f_k
+| True gain | Share of the blend's MAE | Blocks to a decision (expected) |
+|---|---|---|
+| 0.17 ct/kWh | 10% | about 6–8 (6–8 weeks) |
+| 0.10 ct/kWh | 6% | about 12–15 (3–4 months) |
+| 0.05 ct/kWh | 3% | about 25–35 (6–8 months) |
 
-- **Likelihood.** L_t(k) is the Laplace likelihood of the realised day under member k, with a scale equal to that
-  member's trailing 28-day MAE. The Laplace form matches the MAE loss.
-- **Tempering.** The 96 quarter hours of a day are strongly dependent: member errors correlate 0.8–0.9 within a day,
-  because most of the error is a shared daily level miss. A raw 96-point likelihood would therefore be wildly
-  overconfident. The likelihood is tempered by τ = 1 / n_eff, with n_eff set to the effective number of independent
-  observations per day, estimated from the stored errors (expected around 3–6).
-- **Shrinkage.** The ε share of equal weights is a fixed-share mix (Herbster and Warmuth). It keeps a member that has a
-  bad month from being written off for good, and it means that with weak evidence the blend stays at equal thirds.
-  On the stored days, equal thirds beat about 150 learned weighting schemes, so equal thirds is the prior the weights
-  must overcome.
-- **Tuning.** α, ε and n_eff are fitted once on the 79 stored days by maximising the tempered predictive score, then
-  frozen. They are re-tuned only by a user-approved change.
-- **New members.** When a component is promoted, it enters the pool with weight ε / K and must earn the rest.
+A 3% improvement takes the better part of a year to prove forward. Two things follow:
 
-**The weights must earn their place too.** The dynamic blend is introduced as a shadow combination rule and promoted by
-the same test in section 4, against the equal-thirds team forecast. Until it passes, its weights are computed and
-reported daily but not used.
+- **The agenda favours large-effect levers,** such as the shared daily level miss (section 6), over small refinements.
+- **The lab runs as many candidates as its compute allows** (section 7). Throughput comes from width.
 
-**Time-of-day weights** are a planned later candidate. Members differ by hour: the market route is weaker in the evening
-ramp, trees in the morning. The same update would run per window (00–06, 06–10, 10–16, 16–21, 21–24) with weights
-shared across windows through a hierarchical prior. That candidate also enters as a shadow.
+## 5. Combination: dynamic Bayesian weights over convex blends
+
+The combination is Bayesian, and it is placed directly on the blend weights, not on which single member is "true".
+Posterior model probabilities (classical dynamic model averaging) tend to concentrate on one member. Here the gain comes
+from diversification: equal thirds beat every single member and about 150 learned weighting schemes on the stored days.
+A posterior over the simplex of convex combinations competes with the best blend instead.
+
+**Model.** The weights w for the K active members lie on the simplex.
+
+- **Prior:** Dirichlet(κ/K, …, κ/K), centred on equal weights. κ sets how much evidence is needed to move away from
+  them.
+- **Likelihood:** a Laplace likelihood of the realised quarter-hour prices under the blend Σ_k w_k f_k.
+  - The scale b is common to all candidate weightings: the trailing 28-day MAE of the current blend.
+  - It is tempered by τ = n_eff / 96, where n_eff is the effective number of independent observations per day.
+- **Forgetting:** the log-likelihood of a day s contributes with factor α^(t−s), so old days fade (a power prior).
+
+The resulting log-posterior on day t is
+
+    log p_t(w) = log Dirichlet(w; κ) - (τ / b_t) · Σ_{s<t} α^(t−s) · Σ_q |y_{s,q} − Σ_k w_k f_{k,s,q}|
+
+This is exponential weighting of the blend's own MAE over all convex combinations, shrunk towards equal weights. The
+issued weights are the posterior mean. With K ≤ 6, a quasi-Monte Carlo sample of the simplex (about 20,000 points)
+computes it in well under a second.
+
+**Timing.** The weights for day D use realised days up to D−1 only. Prices for D−1 are published on D−2, so they are
+known before the D−1 gate. The scale b also uses days up to D−1 only.
+
+**Fixed settings, not tuned.**
+
+- α = 0.97, an effective memory of about 33 days.
+- n_eff is measured, not tuned: it is the effective sample size of a day's 96 errors, from the within-day autocorrelation
+  of the stored errors. It is expected around 3–6, so τ ≈ 0.03–0.06.
+- κ = 30 · τ · 96 / K, so moving a weight by about 0.1 takes roughly a month of consistent evidence.
+
+These are frozen before the live record counts. Choosing them with the stored days in mind costs power but not validity,
+because the forward test in section 4 gates adoption.
+
+**Adoption.** The dynamic weights enter as a shadow combination rule against equal thirds.
+
+The expected gap is small, around 0.01 ct/kWh, which the section 4 test would take years to show. Dynamic weights are
+worth having for robustness when a member degrades (a new data source, a regime change), not for average accuracy. The
+honest options are therefore:
+
+1. adopt them under a non-inferiority rule: the upper bound of the sequence falls below +0.02 ct/kWh after at least 12
+   blocks;
+2. keep them as a monitored shadow that is switched on only when a member is demoted.
+
+This is an owner decision (section 11). Until it is made, the weights are computed and reported daily but not used.
+
+**New members.** A promoted member enters the prior with the weight it was tested at (1/(K+1)), consistent with the
+inclusion rule in section 4. It keeps or loses weight from there on the posterior.
+
+**Later candidates.**
+
+- **Time-of-day weights:** the same posterior per window (00–06, 06–10, 10–16, 16–21, 21–24) with a hierarchical
+  Dirichlet tying the windows together.
+- **Classical dynamic model averaging:** as a comparison shadow.
+
+Both are shadows like any other.
 
 ## 6. The research loop and its budget
 
@@ -144,7 +243,7 @@ allowance:
 - at most 4 single-thread processes;
 - no heavy CPU in the hour before the gate.
 
-**Agenda.** `docs/AGENDA.md` is a ranked list of levers. Each lever carries:
+**Agenda.** `docs/AGENDA.md` (to be created in phase 2) is a ranked list of levers. Each lever carries:
 
 - a **value estimate**: a hindsight bound on what it could be worth, times the probability that it works. Examples of
   bounds already measured: perfect residual load is worth at most about 0.07 ct/kWh beyond `matched`; removing the
@@ -158,57 +257,96 @@ once a week. It may reorder the agenda and close levers, but it cannot change th
 **Outcomes.** Every research session ends in exactly one of three ways, logged in `docs/TRIALS.md`:
 
 1. **A new shadow** is registered. It must pass a backtest screen first: it must not be clearly worse than the champion
-   on the stored days, and it must produce sane forecasts with no gaps.
+   on the stored days (the upper end of its paired 90% interval against the champion must be below +0.05 ct/kWh), and
+   it must produce sane forecasts with no gaps.
 2. **A dead end**, recorded with its numbers.
 3. **A sharper value estimate** for a lever, which re-ranks the agenda.
 
 The research agent never edits `lab/harness/`, `lab/scoring/`, `lab/promotion/` or the data repository's history.
+(`lab/scoring/` and `lab/promotion/` are to be created in phase 2; until then the scorers live in `lab/live/`
+(`score_live.py`, `score_cache.py`, `naive.py`), and they are covered by the same rule.)
 
 ## 7. Compute and operations
 
-- **Compute per day.** The live cycle has to finish within the scheduled 25-minute window, and today's five forecasts take
-  about 7 minutes. The shadow budget is whatever fits between that and a safety margin of 10 minutes. Each component's
-  measured cost is in the registry.
-- **Scheduling.** Each daily task should run as a fresh cloud session per firing (forecast 09:10 UTC, scoring 13:45
-  Berlin, research after scoring). Each session reads its state from the two repositories, not from a long-lived
-  session's scratch space. This needs a cloud environment with a setup script that builds the Python environments
-  (LightGBM, Timestral, the Open-Meteo file reader), and network access to:
+- **Compute per day.** The live cycle has to finish within the scheduled 25-minute window (`timeout 1500`), and today's
+  five forecasts take about 7 minutes. The shadow budget is whatever fits between that and a safety margin of 10
+  minutes. Each component's measured cost is in the registry (phase 2).
+- **Scheduling.** Three operational tasks per day, each a fresh run (cloud session per firing, or the systemd timers of
+  `install/`), commands in `docs/RUNBOOK.md`:
+  1. **forecast** at 09:10 UTC: live run, then the pre-gate push (section 8);
+  2. **MOSMIX log** at about 09:44 UTC;
+  3. **scoring** at 13:45 Berlin (prices of D); the residual-load score of D runs on the morning of D, after that
+     day's forecast task.
+
+  Research runs after scoring, in Claude sessions only, never from a timer.
+- **Persistent state.** A run cannot start from the two repositories alone. The app's stores (about 87 MB, including
+  EPEX prices, which may not go into either repository), the weather archives (`dense/`, `prev_all/`, `prev_d1/`,
+  `ifs_hist/`) and the live snapshots live in `$LAB_SP`. Fresh sessions therefore need `$LAB_SP` on a persistent volume,
+  or synced from a private bucket at the start and back at the end; the producers in `lab/inputs/` can rebuild the
+  archives only as far back as the APIs serve them.
+- **Environment.** `lab/setup_env.sh` builds the three Python environments (LightGBM, Timestral, the Open-Meteo file
+  reader). The Timestral weights must be in the Hugging Face cache of the user that runs the lab before the first run,
+  because the harness sets `HF_HUB_OFFLINE=1` (`lab/setup_env.sh --weights`). Network access is needed to:
   - energy-charts;
   - Open-Meteo and its S3 bucket;
   - Bright Sky;
-  - ENTSO-E, with the key stored as an environment secret, never in a repository.
+  - GitHub (the pre-gate push; upstream 9c0c17c once);
+  - ENTSO-E, with the key stored as a secret in `$LAB_SP/entsoe/key` or the environment's secret store, never in a
+    repository.
 - **Fail-safe.** A failing shadow never delays the issued forecast. If the active configuration fails, the forecast falls
   back to the previous day's configuration, then to the plain app. Each fallback is logged.
 
 ## 8. Storage
 
-- **epex-forecast-lab** (this repository): code, registry, agenda, docs, trials and promotion logs.
-- **epex-forecast-data:** one commit per day, from the scoring run. It holds:
-  - the issued forecast files with their SHA-256 sums and input logs;
-  - per-day scores per component;
-  - the daily weights;
+- **epex-forecast-lab** (this repository): code, registry, agenda, docs, trials and promotion logs, and the daily note
+  `docs/live/<D>.md` (hashes and input log of each issued forecast).
+- **epex-forecast-data:** the record. It holds:
+  - the issued forecast files with their SHA-256 sums and input logs (`forecasts/<D>/`);
+  - per-day scores per component (`scores/`);
+  - the daily weights (phase 3);
   - the logged inputs that cannot be fetched again later: the MOSMIX station forecasts, and the ECMWF IFS vintages on
-    the 58 grid points, since the public bucket keeps only about 3 months.
+    the 58 grid points in monthly partitions, since the public bucket keeps only about 3 months.
 
-  The commit timestamps make the record tamper-evident.
-- **Not stored:** realised EPEX prices (the scorer refetches them) and raw weather files (rebuildable caches). The
-  ENTSO-E key and EPEX rules documents go in neither repository.
+  Files are copied from scratch by `lab/live/export_data.py`, by allow-list only.
+- **Order of commits, and what makes the record tamper-evident.**
+  1. **Forecast task, before the gate:** commit and push the lab's `docs/live/<D>.md` and the data repository's
+     `forecasts/<D>/` (with `SHA256SUMS`, plus the day's MOSMIX and IFS inputs) to the remote **before** the D-1 12:00
+     Berlin gate. If the push fails, the forecast still stands, but it is marked as not pre-gate in the record.
+  2. **Scoring task, after the auction:** commits scores only (`scores/<D>/`, `scores/scores.csv`); it never touches
+     `forecasts/`.
+
+  The record is tamper-evident only through the pre-gate pushes together with branch protection on `main` in both
+  repositories that forbids force-pushes (to be set by the owner). Commit timestamps alone prove nothing: they are set
+  by the committer.
+- **Not stored:** realised EPEX prices (the scorer refetches them), the app's stores (scratch, section 7) and raw weather
+  files (rebuildable caches). The ENTSO-E key and EPEX rules documents go in neither repository.
 
 ## 9. Governance
 
 - **Data commits:** the lab may commit daily data without asking.
-- **Code commits:** the lab may commit research code to branches. Merging to `main` needs the weekly supervisor review.
-- **Changes to the judge** (harness, scorer, promotion rule, combination hyperparameters) need a pull request approved
-  by the user.
-- **Changes to the app that users run** (the fork's `predictor/`) reach the fork only as pull requests the user approves.
-  Each such PR states the forward record of the change.
+- **Code commits:** the research agent commits to branches only. `main` is protected:
+  - no force-push and no direct pushes;
+  - a CODEOWNERS entry naming the user for `lab/harness/`, the scorers, the promotion code, the registry schema and
+    this document;
+  - merges of other code after the weekly supervisor review.
+- **Live runs** use `main` only. A shadow's pinned commit must be reachable from `main` or from a tagged research branch.
+- **The judge** (harness, scorers, promotion rule, combination settings) changes only through a pull request the user
+  approves.
+- **The app** (`predictor/`) is the code Home Assistant users run, and this repository is now its home. Changes reach
+  `main` by pull request with their forward record.
+  - Changes to `predictor/` that alter forecasts are components like any other: shadow first, then promotion.
+  - Pure fixes (security, robustness) must leave every forecast bit-identical, checked by a replay.
+- **Credentials:** the data repository is written with its own credentials (a deploy key with write access to that
+  repository only). The ENTSO-E key lives in the scratch directory or in a secret store, never in either repository or
+  the session environment.
+- **Alerting:** if the team forecast is not issued 30 minutes before the gate, the user is notified.
 - **Weekly report:** the user gets the scoreboard, promotions, retirements, the agenda changes and the budget spent.
 
 ## 10. Roll-out
 
 | Phase | Content | Exit condition |
 |---|---|---|
-| 0 | Migrate code and data into the two repositories (no history) | Lab reproduces the fork's forecasts bit for bit |
+| 0 | Migrate code and data into the two repositories (no history) | Lab reproduces the fork's forecasts bit for bit (except the app's wall-clock-dependent path, checked within the same quarter hour) |
 | 1 | Move the scheduled live cycle to the lab; data commits daily | One week of issued forecasts from the lab |
 | 2 | Registry, scorer per component, the sequential test running on the five existing forecasts (reporting only) | Test output reviewed by the user |
 | 3 | Dynamic weights as a shadow combination rule; the promotion rule switched on | First decision logged |
@@ -219,4 +357,8 @@ The research agent never edits `lab/harness/`, `lab/scoring/`, `lab/promotion/` 
 - the daily token allowance N_tokens and the weekly supervisor allowance;
 - whether the scoring session may store realised prices in the private data repository (currently no);
 - the cloud environment for fresh daily sessions: hosts, the setup script, and the ENTSO-E secret;
-- whether the team forecast may switch automatically on a promotion, or should first notify the user for a set period.
+- whether the team forecast may switch automatically on a promotion, or should first notify the user for a set period;
+- adopting the dynamic weights: non-inferiority rule or monitored shadow (section 5);
+- the licence for `lab/`, `docs/` and `install/` (currently all rights reserved);
+- the open harness changes listed in `docs/MIGRATION.md` (the growing d2 training history of `matched` and
+  `matchedifs`, the emergency weather fill, the long-format score table, price-store overwrites).

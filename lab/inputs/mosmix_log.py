@@ -21,10 +21,13 @@ from datetime import datetime, timedelta, timezone
 import pandas as pd
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))   # lab checkout root
-SP = os.environ.get("LAB_SP", os.path.join(REPO, "scratch"))   # scratch: venvs, stores, outputs (README, LAB_SP)
+SP = os.path.realpath(os.environ.get("LAB_SP", os.path.join(REPO, "scratch")))   # scratch: venvs, stores, outputs (README, LAB_SP)
 OUT = f"{SP}/mosmix"
 BASE = "https://api.brightsky.dev"
 UA = {"User-Agent": "research-backtest", "accept": "application/json"}
+COLUMNS = ["timestamp", "source_id", "precipitation", "pressure_msl", "sunshine", "temperature", "wind_direction", "wind_speed",
+           "cloud_cover", "dew_point", "relative_humidity", "visibility", "wind_gust_direction", "wind_gust_speed", "condition",
+           "precipitation_probability", "precipitation_probability_6h", "solar", "icon", "source_id_req", "fetched_utc"]
 
 
 def get(path: str, tries: int = 3) -> dict:
@@ -92,6 +95,8 @@ def main():
         time.sleep(0.3)
     df = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
     df["fetched_utc"] = now.isoformat(timespec="seconds")
+    # a fixed column list (as logged since 2026-11-30): a new field in Bright Sky's answer is not logged unreviewed
+    df = df.reindex(columns=COLUMNS)
     fn = f"{OUT}/{now:%Y-%m-%d_%H%M}Z.parquet"
     df.to_parquet(fn)
     n_pts = sum(1 for p in pts if p["source_id"])

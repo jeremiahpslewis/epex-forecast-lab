@@ -27,7 +27,8 @@ log = logging.getLogger(__name__)
 
 SLOT = timedelta(minutes=15)
 
-# Model weights the backtests were run with. Other models, or other revisions, are loaded as published now.
+# Model weights the backtests were run with. Any other model must be given an explicit revision
+# (EPEXPREDICTOR_TIMESTRAL_REVISION); it is never loaded as "latest".
 TESTED_REVISIONS = {
     "mistralai/Timestral-28M": "49b26409ac87b5935539a5d8ffe7f397b720db47",
     "mistralai/Timestral-123M": "5a147287addda85f6acd8da3fb8858fe9af7e8f7",
@@ -70,7 +71,24 @@ class TimestralBlend:
                       "(see requirements-timestral.txt). Continuing without it.")
             return None
         residual_load = os.getenv("EPEXPREDICTOR_TIMESTRAL_RESIDUAL_LOAD", "true").strip().lower() not in ("no", "false", "f", "0")
-        return TimestralBlend(model_name, os.getenv("EPEXPREDICTOR_TIMESTRAL_REVISION", "").strip() or None, residual_load)
+        revision = os.getenv("EPEXPREDICTOR_TIMESTRAL_REVISION", "").strip() or None
+        if revision is None and model_name not in TESTED_REVISIONS:
+            log.error(f"EPEXPREDICTOR_TIMESTRAL_MODEL={model_name} has no tested revision; set EPEXPREDICTOR_TIMESTRAL_REVISION "
+                      "to the commit of the weights. Continuing without Timestral.")
+            return None
+        return TimestralBlend(model_name, revision, residual_load)
+
+    def _load(self):
+        """the forecaster, loaded once; an untested model needs an explicit revision (no silent 'latest')"""
+        if self.forecaster is None:
+            if not self.revision:
+                raise ValueError(f"Timestral model {self.model_name} has no tested revision: set "
+                                 "EPEXPREDICTOR_TIMESTRAL_REVISION to the commit of the weights to load")
+            from timestral import TimestralForecaster
+
+            log.info(f"loading {self.model_name}, revision {self.revision}")
+            self.forecaster = TimestralForecaster.from_pretrained(self.model_name, revision=self.revision)
+        return self.forecaster
 
     @classmethod
     def weights(cls) -> np.ndarray:
@@ -111,11 +129,7 @@ class TimestralBlend:
 
     def _forecast(self, prices: np.ndarray, covariates: np.ndarray, weekday: np.ndarray) -> np.ndarray:
         import torch
-        from timestral import TimestralForecaster
-
-        if self.forecaster is None:
-            log.info(f"loading {self.model_name}, revision {self.revision or 'latest'}")
-            self.forecaster = TimestralForecaster.from_pretrained(self.model_name, revision=self.revision)
+        self._load()
         with torch.no_grad():
             forecast = self.forecaster.forecast(
                 prices[None, None, :],
@@ -128,11 +142,7 @@ class TimestralBlend:
     def _forecast_series(self, series: np.ndarray, covariates: np.ndarray, weekday: np.ndarray) -> np.ndarray:
         """Several series forecast jointly. series: one row per series; returns one row per series"""
         import torch
-        from timestral import TimestralForecaster
-
-        if self.forecaster is None:
-            log.info(f"loading {self.model_name}, revision {self.revision or 'latest'}")
-            self.forecaster = TimestralForecaster.from_pretrained(self.model_name, revision=self.revision)
+        self._load()
         with torch.no_grad():
             forecast = self.forecaster.forecast(
                 series[None],

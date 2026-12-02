@@ -14,3 +14,7 @@ scratch/
 *.npz
 .env
 .secret
+**/key
+**/key.*
+*.xml
+*.tmp

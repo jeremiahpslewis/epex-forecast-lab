@@ -8,6 +8,7 @@ from entsoe import entsoe
 import pandas as pd
 
 from .datastore import DataStore
+from .redact import describe_exception
 from .priceregion import PriceRegion
 
 log = logging.getLogger(__name__)
@@ -60,7 +61,7 @@ class EntsoeDataStore(DataStore):
         updated = False
 
         try:
-            client = entsoe.EntsoePandasClient(api_key=self.entsoe_api_key)
+            client = entsoe.EntsoePandasClient(api_key=self.entsoe_api_key, timeout=60)
 
             # Entso-E api always seems to cut things a bit short... and it gives us a bit of buffer for interpolation
             qstart = rstart - timedelta(days=2)
@@ -105,7 +106,7 @@ class EntsoeDataStore(DataStore):
                 await self.serialize()
             return updated
         except Exception as e:
-            log.error(f"{self.region.bidding_zone_entsoe}: Failed to fetch Entso-E load forecast data: {e}. Forecast quality might be degraded")
+            log.error(f"{self.region.bidding_zone_entsoe}: Failed to fetch Entso-E load forecast data: {describe_exception(e)}. Forecast quality might be degraded")
             return False
 
 

@@ -1,6 +1,6 @@
 """Block bootstrap and daily-MAE helpers, shared by the lab's scorers (lab/live/naive.py, score_cache.py).
 
-Lab copy of research/coupled-auction/io_min/distill/common.py (fork jeremiahpslewis/EpexPredictor @ 489a6b8). The
+Lab copy of research/coupled-auction/io_min/distill/common.py (the fork @ 489a6b8, docs/MIGRATION.md). The
 distillation-study loaders (struct_member, series_to_grid, load_members) were left behind: they read another session's
 scratch, the fork's research/market-model/exp (market1) and pre-team member arrays. day_mae, boot (with its module-level
 RNG seeded 0) and paired below are byte-identical to the fork's.

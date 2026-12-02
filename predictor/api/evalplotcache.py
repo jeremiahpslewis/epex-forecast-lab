@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Awaitable, Callable
@@ -31,24 +32,29 @@ class EvalPlotCache:
     concurrent callers queue on the same task.
     """
     TTL: timedelta = timedelta(minutes=30)
+    # at most this many cached ranges (least recently used evicted first; entries still training are kept)
+    MAX_ENTRIES: int = 32
 
-    _cache: dict[tuple, _EvalPlotEntry]
+    _cache: "OrderedDict[tuple, _EvalPlotEntry]"
     _lock: asyncio.Lock
     _trainer: Callable[..., Awaitable[pd.DataFrame]]
 
     def __init__(self, trainer: Callable[..., Awaitable[pd.DataFrame]]):
-        self._cache = {}
+        self._cache = OrderedDict()
         self._lock = asyncio.Lock()
+        # one training at a time: each is a full 2-stage model stack
+        self._train = asyncio.Semaphore(1)
         # trainer(name: PriceRegionName, region: PriceRegion, start_ts, end_ts) -> pd.DataFrame
         self._trainer = trainer
 
     @staticmethod
     def _key(region: PriceRegionName, start_ts: datetime, end_ts: datetime) -> tuple:
-        # Normalize to whole minutes so trivial query-param jitter still hits the cache
+        # Normalize to whole UTC days, so that query-param jitter still hits the cache (the endpoint snaps its range to
+        # whole days as well)
         return (
             region,
-            start_ts.astimezone(timezone.utc).replace(second=0, microsecond=0),
-            end_ts.astimezone(timezone.utc).replace(second=0, microsecond=0),
+            start_ts.astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0),
+            end_ts.astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0),
         )
 
     async def get(self, region: PriceRegionName, start_ts: datetime, end_ts: datetime) -> pd.DataFrame:
@@ -59,9 +65,12 @@ class EvalPlotCache:
             if entry is None:
                 entry = _EvalPlotEntry(data=pd.DataFrame(), created_at=datetime(1970, 1, 1, tzinfo=timezone.utc))
                 self._cache[key] = entry
+                self._evict()
             elif datetime.now(timezone.utc) - entry.created_at < self.TTL:
+                self._cache.move_to_end(key)
                 return entry.data
             else:
+                self._cache.move_to_end(key)
                 stale = True
 
             # Start training if nothing is in flight yet (cold entry, or stale entry due for refresh)
@@ -77,10 +86,19 @@ class EvalPlotCache:
         await task
         return entry.data
 
+    def _evict(self):
+        """drop least recently used entries beyond MAX_ENTRIES (never one that is still training)"""
+        for k in list(self._cache):
+            if len(self._cache) <= self.MAX_ENTRIES:
+                return
+            if self._cache[k].task is None:
+                del self._cache[k]
+
     async def _run(self, key: tuple, entry: _EvalPlotEntry, region: PriceRegionName,
                    start_ts: datetime, end_ts: datetime):
         try:
-            entry.data = await self._trainer(region, region.to_region(), start_ts, end_ts)
+            async with self._train:
+                entry.data = await self._trainer(region, region.to_region(), start_ts, end_ts)
             entry.created_at = datetime.now(timezone.utc)
         except Exception:
             # Leave no broken entry behind, so the next request retries

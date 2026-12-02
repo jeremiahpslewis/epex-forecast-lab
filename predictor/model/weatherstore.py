@@ -94,7 +94,7 @@ class WeatherStore(DataStore):
             try:
                 # Serialize all OpenMeteo calls globally; it dislikes concurrency.
                 async with WeatherStore._openmeteo_lock:
-                    async with aiohttp.ClientSession() as session:
+                    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120)) as session:
                         async with session.get(url) as resp:
                             data = await resp.text()
 

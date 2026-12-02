@@ -14,6 +14,7 @@ from entsoe import entsoe
 import pandas as pd
 
 from .datastore import DataStore
+from .redact import describe_exception
 from .priceregion import PriceRegion
 
 log = logging.getLogger(__name__)
@@ -220,7 +221,7 @@ class PriceStore(DataStore):
 
                         return df
         except Exception as e:
-            log.error(f"{self.region.bidding_zone_entsoe}: failed to fetch prices from energy-charts: {e}")
+            log.error(f"{self.region.bidding_zone_entsoe}: failed to fetch prices from energy-charts: {describe_exception(e)}")
 
 
     async def fetch_prices_entsoe(self, rstart: datetime, rend: datetime) -> pd.DataFrame | None:
@@ -231,7 +232,7 @@ class PriceStore(DataStore):
             qstart = rstart - timedelta(days=1)
             qend = rend + timedelta(days=2)
             log.info(f"{self.region.bidding_zone_entsoe}: fetching prices from {rstart.isoformat()} to {rend.isoformat()} from Entso-E")
-            client = entsoe.EntsoePandasClient(api_key=self.entsoe_api_key)
+            client = entsoe.EntsoePandasClient(api_key=self.entsoe_api_key, timeout=60)
             prices_series = await asyncio.to_thread(client.query_day_ahead_prices, self.region.bidding_zone_entsoe, pd.to_datetime(qstart), pd.to_datetime(qend))
             prices = prices_series.to_frame("price")
             prices["price"] = prices["price"] / 10
@@ -239,7 +240,7 @@ class PriceStore(DataStore):
             prices = prices.resample("15min").ffill().bfill()
             return prices
         except Exception as e:
-            log.error(f"{self.region.bidding_zone_entsoe}: failed to fetch prices from entso-e: {e}")
+            log.error(f"{self.region.bidding_zone_entsoe}: failed to fetch prices from entso-e: {describe_exception(e)}")
 
     async def fetch_prices_nordpool(self, rstart: datetime, rend: datetime) -> pd.DataFrame | None:
         """Fetch day-ahead prices from the Nord Pool data portal API (EUR/MWh, 15min slots, UTC)."""
@@ -285,7 +286,7 @@ class PriceStore(DataStore):
             df = df.sort_index().resample("15min").ffill().bfill()
             return df
         except Exception as e:
-            log.error(f"{self.region.bidding_zone_entsoe}: failed to fetch prices from nordpool: {e}")
+            log.error(f"{self.region.bidding_zone_entsoe}: failed to fetch prices from nordpool: {describe_exception(e)}")
 
 
 

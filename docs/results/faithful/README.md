@@ -115,7 +115,7 @@ Checks run every day:
 ## How to run
 
 ```
-SP=/tmp/claude-0/-home-user-EpexPredictor/d6125cc0-c431-5b93-a06f-0110cd871ab6/scratchpad
+SP=$SP
 cd research/coupled-auction/io_min/faithful
 $SP/venv/bin/python fetch_d1.py                     # once Open-Meteo's daily quota allows (about 8 small requests)
 $SP/tsvenv/bin/python faithful_bt.py --start 2026-09-08 --end 2026-11-08 --vintage strict

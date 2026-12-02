@@ -16,6 +16,8 @@ usage: tsvenv/bin/python score_live.py --day 2026-11-28 --part prices|rl
 import argparse
 import asyncio
 import os
+
+os.environ.pop("EPEXPREDICTOR_ENTSOE_API_KEY", None)   # the scorer uses energy-charts only; no credential in this process
 import shutil
 import sys
 from datetime import date, datetime, timedelta, timezone
@@ -25,9 +27,10 @@ import numpy as np
 import pandas as pd
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))   # lab checkout root
-SP = os.environ.get("LAB_SP", os.path.join(REPO, "scratch"))   # scratch: venvs, stores, outputs (README, LAB_SP)
+SP = os.path.realpath(os.environ.get("LAB_SP", os.path.join(REPO, "scratch")))   # scratch: venvs, stores, outputs (README, LAB_SP)
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from labutil import atomic_write  # noqa: E402
 from live_forecast import day_index  # noqa: E402
 from naive import naive_for  # noqa: E402
 
@@ -129,10 +132,11 @@ def main():
             row[c] = round(float(np.nanmean(np.abs(e))), 3)
     txt = "\n".join(lines) + "\n"
     print(txt)
-    open(f"{out}/score_{a.part}.md", "w").write(txt)
+    atomic_write(f"{out}/score_{a.part}.md", txt)
     dry = "DRY RUN" in open(f"{out}/forecast_{d}_all.csv").readline()
     sc = f"{SP}/live/scores{'_dry' if dry else ''}.csv"   # a dry run never reaches the live table
-    pd.DataFrame([row]).to_csv(sc, mode="a", header=not os.path.exists(sc), index=False)
+    old = open(sc).read() if os.path.exists(sc) else ""
+    atomic_write(sc, old + pd.DataFrame([row]).to_csv(header=not old, index=False))   # append, atomically
 
 
 if __name__ == "__main__":

@@ -37,6 +37,8 @@ import asyncio
 import json
 import os
 import shutil
+import signal
+import subprocess
 import sys
 import time
 import urllib.request
@@ -47,7 +49,11 @@ import aiohttp
 import pandas as pd
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))   # lab checkout root
-SP = os.environ.get("LAB_SP", os.path.join(REPO, "scratch"))   # scratch: venvs, stores, outputs (README, LAB_SP)
+SP = os.path.realpath(os.environ.get("LAB_SP", os.path.join(REPO, "scratch")))   # scratch: venvs, stores, outputs (README, LAB_SP)
+HERE_ = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE_)
+from labutil import atomic_write, clean_err, kill_group, redact  # noqa: E402
+CHILDREN: list = []                         # s3_weather.py children (own process group each), killed on SIGTERM/SIGINT
 LIVE_STORES = f"{SP}/live/stores"           # persistent, like the app's data directory
 WFT = f"{LIVE_STORES}/weather_fetch_times.json"   # per weather store: when its current forecast was fetched
 SEED = f"{SP}/fresh_data/stores"            # initial content (re-fetched app stores up to 2026-11-26)
@@ -82,7 +88,7 @@ class _LoggedSession(_Session):
                 url = url.replace(f"https://{h}/", f"https://{OM_FALLBACK}/")
         t = datetime.now(timezone.utc).isoformat(timespec="seconds")
         resp = await super()._request(method, url, *a, **k)
-        REQUESTS.append({"t_utc": t, "host": url.split("/")[2], "status": resp.status, "url": url[:300]})
+        REQUESTS.append({"t_utc": t, "host": url.split("/")[2], "status": resp.status, "url": redact(url, SP)[:300]})
         return resp
 
 
@@ -120,7 +126,7 @@ def get_json(url):
 
 def grid_prev_runs(d: date, path: str) -> dict:
     """previous-runs d1/d2 (and d3) for the 58-point grid, D-8 .. D+1, columns as dense/prev.parquet"""
-    pts = json.load(open(f"{SP}/dense/points.json"))["points"]
+    pts = json.load(open(f"{REPO}/lab/inputs/points.json"))["points"]   # the 58-point grid (was SP/dense/points.json, identical)
     gv = {"wind_speed_120m": "w120", "shortwave_radiation": "sw", "temperature_2m": "t2"}
     s, e = d - timedelta(days=8), d + timedelta(days=1)
     parts = []
@@ -152,13 +158,20 @@ def grid_prev_runs(d: date, path: str) -> dict:
 
 def s3_run(args: list, out_parquet: str, timeout=600) -> pd.DataFrame:
     """run s3_weather.py in the omfiles venv; returns its frame (complete rows only) and logs the call"""
-    import subprocess
     t = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    r = subprocess.run([OMPY, "-I", f"{REPO}/lab/inputs/s3_weather.py", *args, "--out", out_parquet], cwd=HERE, env=dict(os.environ, LAB_SP=SP),
-                       capture_output=True, text=True, timeout=timeout)
-    REQUESTS.append({"t_utc": t, "host": "openmeteo.s3.amazonaws.com", "status": r.returncode, "url": " ".join(args)[:300]})
-    if r.returncode != 0:
-        raise RuntimeError(f"s3_weather.py exit {r.returncode}: {r.stderr[-300:]}")
+    # own session, so that a SIGTERM to this script (or a timeout here) takes the whole s3_weather process group down
+    p = subprocess.Popen([OMPY, "-I", f"{REPO}/lab/inputs/s3_weather.py", *args, "--out", out_parquet], cwd=HERE,
+                         env=dict(os.environ, LAB_SP=SP), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                         start_new_session=True)
+    CHILDREN.append(p)
+    try:
+        _, err = p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        kill_group(p)
+        raise
+    REQUESTS.append({"t_utc": t, "host": "openmeteo.s3.amazonaws.com", "status": p.returncode, "url": " ".join(args)[:300]})
+    if p.returncode != 0:
+        raise RuntimeError(f"s3_weather.py exit {p.returncode}: {clean_err(err[-300:], 300, SP)}")
     return pd.read_parquet(out_parquet)
 
 
@@ -208,7 +221,7 @@ def model_meta() -> dict:
             out[m] = {k: datetime.fromtimestamp(j[k], timezone.utc).isoformat() for k in
                       ("last_run_initialisation_time", "last_run_availability_time", "last_run_modification_time") if k in j}
         except Exception as e:  # noqa: BLE001 - log only
-            out[m] = {"error": repr(e)[:200]}
+            out[m] = {"error": clean_err(e, 200, SP)}
     if WEATHER_SOURCE["v"] == "api-then-s3" and all("error" in v for v in out.values()):
         return model_meta_s3()
     return out
@@ -225,7 +238,7 @@ def model_meta_s3() -> dict:
                       ("last_run_initialisation_time", "last_run_availability_time", "last_run_modification_time") if k in j}
             out[m]["source"] = "s3"
         except Exception as e:  # noqa: BLE001 - log only
-            out[m] = {"error": repr(e)[:200]}
+            out[m] = {"error": clean_err(e, 200, SP)}
     return out
 
 
@@ -311,7 +324,7 @@ async def fetch_stores(d: date, only=None) -> dict:
                         entry["source"] = "s3"
                         break
                     except Exception as e:  # noqa: BLE001
-                        entry.setdefault("errors", []).append(f"s3: {repr(e)[:200]}")
+                        entry.setdefault("errors", []).append(f"s3: {clean_err(e, 200, SP)}")
                         continue
                 if i in (2, 4):
                     # per-store retry after a pause (short-lived 429s); overall cap 9 min, then the stored forecast stays
@@ -327,7 +340,7 @@ async def fetch_stores(d: date, only=None) -> dict:
                     entry["source"] = attempt
                     break
                 except Exception as e:  # noqa: BLE001 - 429 daily limit comes back as RuntimeError from the app
-                    entry.setdefault("errors", []).append(f"{attempt}: {repr(e)[:150]}")
+                    entry.setdefault("errors", []).append(f"{attempt}: {clean_err(e, 150, SP)}")
                     if "daily api request limit" in repr(e).lower():
                         api_dead["v"] = True
                 finally:
@@ -337,10 +350,13 @@ async def fetch_stores(d: date, only=None) -> dict:
             entry["fetched_utc"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
             # when the weather the store now holds was fetched: this run, or (all sources failed) the last good fetch,
             # which stays in the persistent store - a forecast on it is still issued, labelled
-            wft = json.load(open(WFT)) if os.path.exists(WFT) else {}
+            try:
+                wft = json.load(open(WFT))
+            except (OSError, ValueError):   # missing or unreadable: as if no store had been fetched yet
+                wft = {}
             if "source" in entry:
                 wft[name] = {"fetched_utc": entry["fetched_utc"], "source": entry["source"], "hosts": entry["hosts"]}
-                json.dump(wft, open(WFT, "w"), indent=1)
+                atomic_write(WFT, json.dumps(wft, indent=1))
             else:
                 entry["source"] = "stored"
             entry["weather_fetched_utc"] = wft.get(name, {}).get("fetched_utc", "seed (fresh_data, 2026-11-26 ~10 UTC)")
@@ -363,7 +379,17 @@ async def fetch_stores(d: date, only=None) -> dict:
     return log
 
 
+def on_signal(signum, frame):  # noqa: ARG001
+    """SIGTERM/SIGINT (from live_forecast.py or `timeout`): kill the s3_weather children's process groups, then exit"""
+    for p in CHILDREN:
+        if p.poll() is None:
+            kill_group(p, grace=1.0)
+    os._exit(128 + signum)
+
+
 def main():
+    signal.signal(signal.SIGTERM, on_signal)
+    signal.signal(signal.SIGINT, on_signal)
     ap = argparse.ArgumentParser()
     ap.add_argument("--day", required=True)
     ap.add_argument("--outdir")
@@ -396,12 +422,12 @@ def main():
                 raise RuntimeError("weather source s3: no API call")
             log["grid_prev_live"] = grid_prev_runs(d, f"{outdir}/grid_prev_live.parquet")
         except Exception as e:  # noqa: BLE001 - only the matched variant needs it
-            log["grid_prev_live"] = {"error": repr(e)[:300]}
+            log["grid_prev_live"] = {"error": clean_err(e, 300, SP)}
             if WEATHER_SOURCE["v"] in ("s3", "api-then-s3"):
                 try:
-                    log["grid_prev_live"] = grid_prev_runs_s3(d, f"{outdir}/grid_prev_live.parquet") | {"api_error": repr(e)[:200]}
+                    log["grid_prev_live"] = grid_prev_runs_s3(d, f"{outdir}/grid_prev_live.parquet") | {"api_error": clean_err(e, 200, SP)}
                 except Exception as e2:  # noqa: BLE001
-                    log["grid_prev_live"]["s3_error"] = repr(e2)[:300]
+                    log["grid_prev_live"]["s3_error"] = clean_err(e2, 300, SP)
     log["openmeteo_model_runs_at_end"] = model_meta()
     # snapshot of the stores the forecast reads (the persistent directory moves on the next day)
     snap = f"{outdir}/stores"
@@ -411,7 +437,7 @@ def main():
     log["fetch_end_utc"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     log["fetch_secs"] = round(time.time() - t0, 1)
     log["requests"] = REQUESTS
-    json.dump(log, open(f"{outdir}/fetch_log.json", "w"), indent=1)
+    atomic_write(f"{outdir}/fetch_log.json", json.dumps(log, indent=1))
     w = {k: (v.get("source"), v.get("hosts"), v.get("last")) for k, v in log["weather"].items()}
     print(json.dumps({"prices_DE": log.get("prices", {}).get("DE"), "generation": log.get("generation"), "gas_DE": log["gas"].get("DE"),
                       "weather": w, "grid_prev_live": log["grid_prev_live"], "secs": log["fetch_secs"]}, indent=1))

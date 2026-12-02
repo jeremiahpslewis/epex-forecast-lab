@@ -34,7 +34,7 @@ import numpy as np
 import pandas as pd
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))   # lab checkout root
-SP = os.environ.get("LAB_SP", os.path.join(REPO, "scratch"))   # scratch: venvs, stores, outputs (README, LAB_SP)
+SP = os.path.realpath(os.environ.get("LAB_SP", os.path.join(REPO, "scratch")))   # scratch: venvs, stores, outputs (README, LAB_SP)
 # FAITHFUL_FRESH=1: fresh target days (after 2026-11-08) from the data fetch_fresh.py put in SP/fresh_data (stores
 # re-fetched up to 2026-11-26, vintages d1..d3 2026-11-01..11-28 appended to the local ones); own working copy
 FRESH = os.environ.get("FAITHFUL_FRESH", "") == "1"
@@ -608,7 +608,7 @@ def load_vintages() -> dict:
 
 
 def check_grid_points(region):
-    pts = json.load(open(f"{SP}/dense/points.json"))["points"]
+    pts = json.load(open(f"{REPO}/lab/inputs/points.json"))["points"]   # the 58-point grid (was SP/dense/points.json, identical)
     mine = list(zip(region.generation_latitudes + region.generation_offshore_latitudes,
                     region.generation_longitudes + region.generation_offshore_longitudes))
     assert [tuple(map(float, p)) for p in pts] == [tuple(map(float, p)) for p in mine], "dense grid order != region"

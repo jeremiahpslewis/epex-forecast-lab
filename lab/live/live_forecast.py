@@ -41,6 +41,7 @@ import atexit
 import hashlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -51,9 +52,19 @@ import numpy as np
 import pandas as pd
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))   # lab checkout root
-SP = os.environ.get("LAB_SP", os.path.join(REPO, "scratch"))   # scratch: venvs, stores, outputs (README, LAB_SP)
+if "LAB_SP" not in os.environ and "SP" in os.environ:   # the fork's variable; the lab reads LAB_SP only
+    print("warning: SP is set but LAB_SP is not; the lab ignores SP and uses LAB_SP (default ./scratch)", file=sys.stderr)
+SP = os.path.realpath(os.environ.get("LAB_SP", os.path.join(REPO, "scratch")))   # scratch: venvs, stores, outputs (README, LAB_SP)
+if SP == REPO or SP.startswith(REPO + os.sep):
+    if __name__ == "__main__":   # live outputs never inside the checkout (they hold price stores and logs)
+        sys.exit(f"LAB_SP resolves to {SP}, inside the repository {REPO}; point LAB_SP outside the checkout")
+if not os.path.exists(f"{SP}/tsvenv/bin/python"):
+    sys.exit(f"{SP}/tsvenv/bin/python missing: set LAB_SP to the scratch directory that holds the environments "
+             "(lab/setup_env.sh builds them; docs/RUNBOOK.md)")
 os.environ["LAB_SP"] = SP
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from labutil import atomic_write, clean_err, kill_group, pid_alive, rel  # noqa: E402
 FAITHFUL = f"{REPO}/lab/harness/faithful_bt.py"
 PY = f"{SP}/tsvenv/bin/python"
 OMPY = f"{SP}/omvenv/bin/python"
@@ -67,6 +78,11 @@ UPSTREAM_GRACE_S = 120        # ... and at the latest this long after the other 
 TZ = ZoneInfo("Europe/Berlin")
 MEMBERS = ("trees", "timestral", "market", "issued")
 RUN_TIMEOUT = 15 * 60
+# value bounds (S review L6): harmonised SDAC limits -500..4000 EUR/MWh = -50..400 ct/kWh; weather plausibility
+PRICE_BOUNDS = (-50.0, 400.0)
+WEATHER_BOUNDS = {"wind": (0.0, 200.0), "radiation": (0.0, 1400.0), "irradiance": (0.0, 1400.0), "temp": (-50.0, 60.0)}
+CHILDREN: list = []           # every child process (own session = own process group), killed on SIGTERM/SIGINT
+LOCK = {"fn": None}
 
 
 def day_index(d: date) -> pd.DatetimeIndex:
@@ -121,7 +137,39 @@ def check_inputs(d, out) -> dict:
     if chk["weather_DE_slots_on_D"] != len(D) or chk["grid_hours_on_D"] != len(D) // 4:
         errors.append("weather does not cover D")
     chk["errors"] = errors
+    chk["value_bounds"] = value_bounds(st)
     return chk
+
+
+def value_bounds(st) -> dict:
+    """out-of-range values in the snapshot stores (logged, not fatal): prices outside -50..400 ct/kWh, wind outside
+    0..200 km/h, radiation outside 0..1400 W/m2, temperature outside -50..60 C"""
+    out = {}
+    for fn in sorted(os.listdir(st)):
+        if not fn.endswith(".json.gz") or not fn.startswith(("prices_", "weather_", "gridweather_")):
+            continue
+        try:
+            df = read_store(f"{st}/{fn}")
+        except Exception as e:  # noqa: BLE001 - a report only
+            out[fn] = f"not read: {clean_err(e, 120, SP)}"
+            continue
+        for c in df.columns:
+            var = c.split("_")[0]
+            lo, hi = PRICE_BOUNDS if fn.startswith("prices_") else WEATHER_BOUNDS.get(var, (None, None))
+            if lo is None:
+                continue
+            v = pd.to_numeric(df[c], errors="coerce")
+            bad = v[(v < lo) | (v > hi)]
+            if len(bad):
+                out.setdefault(fn, {})[c] = {"n": int(len(bad)), "min": float(v.min()), "max": float(v.max()),
+                                             "last_bad_utc": str(bad.index.max())}
+    return out
+
+
+def in_bounds(df) -> bool:
+    """a forecast outside the auction limits is not usable (the run counts as failed; fallback as for failures)"""
+    x = df.to_numpy(float)
+    return bool(np.isfinite(x).all() and (x >= PRICE_BOUNDS[0]).all() and (x <= PRICE_BOUNDS[1]).all())
 
 
 ZONE_FILES = {"DE_LU": "DE", "AT": "AT", "BE": "BE", "FR": "FR", "NL": "NL", "SE_4": "SE4", "DK_1": "DK1", "DK_2": "DK2"}
@@ -176,7 +224,54 @@ def emergency_weather(d, out, only=None) -> dict:
 
 
 def launch(name, cmd, env, logf):
-    return subprocess.Popen(cmd, env=env, stdout=open(logf, "w"), stderr=subprocess.STDOUT, cwd=HERE)
+    """a child in its own session, so that it and everything it starts can be killed as one process group"""
+    p = subprocess.Popen(cmd, env=env, stdout=open(logf, "w"), stderr=subprocess.STDOUT, cwd=HERE, start_new_session=True)
+    CHILDREN.append(p)
+    return p
+
+
+def take_lock(out):
+    """one run per output directory: the lock holds the PID; a lock whose PID is dead is stale and is taken over"""
+    fn = f"{out}/.lock"
+    for _ in range(2):
+        try:
+            fd = os.open(fn, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+            os.write(fd, f"{os.getpid()}\n".encode())
+            os.close(fd)
+            LOCK["fn"] = fn
+            atexit.register(release_lock)   # released on a normal exit or sys.exit; signals: see on_signal
+            return
+        except FileExistsError:
+            try:
+                pid = int(open(fn).read().split()[0])
+            except (OSError, ValueError, IndexError):
+                pid = None
+            if pid is None:
+                sys.exit(f"{fn} exists without a PID (older run?): check that no run is working on {out}, then delete it")
+            if pid_alive(pid):
+                sys.exit(f"{fn} is held by PID {pid}, which is alive: another run is working on this directory")
+            print(f"stale lock {fn} (PID {pid} is dead): taken over", file=sys.stderr, flush=True)
+            os.remove(fn)
+    sys.exit(f"could not take {fn}")
+
+
+def release_lock():
+    fn = LOCK["fn"]
+    try:
+        if fn and int(open(fn).read().split()[0]) == os.getpid():
+            os.remove(fn)
+    except (OSError, ValueError, IndexError):
+        pass
+
+
+def on_signal(signum, frame):  # noqa: ARG001
+    """SIGTERM (e.g. `timeout 1500`) or SIGINT: kill every child's process group, release the lock, exit"""
+    for p in CHILDREN:
+        if p.poll() is None:   # a reaped child's PID (and group id) may already be reused
+            kill_group(p, grace=2.0)
+    release_lock()
+    print(f"stopped by signal {signum}; children killed, lock released", file=sys.stderr, flush=True)
+    os._exit(128 + signum)
 
 
 def main():
@@ -196,12 +291,9 @@ def main():
     os.makedirs(out, exist_ok=True)
     if os.path.exists(f"{out}/SHA256SUMS"):
         sys.exit(f"{out} already holds an issued forecast (SHA256SUMS); use a new --out")
-    try:   # one run per output directory at a time (an armed waiter and a manual run cannot collide)
-        os.close(os.open(f"{out}/.lock", os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-        atexit.register(lambda: os.path.exists(f"{out}/.lock") and os.remove(f"{out}/.lock"))   # released on any exit
-    except FileExistsError:
-        sys.exit(f"{out}/.lock exists: another run is (or was) working on this directory; check it, or delete the lock "
-                 "only if that run is dead")
+    signal.signal(signal.SIGTERM, on_signal)
+    signal.signal(signal.SIGINT, on_signal)
+    take_lock(out)   # one run per output directory at a time (an armed waiter and a manual run cannot collide)
     t0 = time.time()
     started = datetime.now(timezone.utc)
     gate = pd.Timestamp(datetime.combine(d - timedelta(days=1), datetime.min.time(), tzinfo=TZ).replace(hour=12)).tz_convert("UTC")
@@ -221,18 +313,22 @@ def main():
             for f in ("ifs_live.json", "ifs_live.parquet"):
                 if os.path.exists(f"{out}/{f}"):
                     os.remove(f"{out}/{f}")
-            ifs_proc = subprocess.Popen([OMPY, IFS_LIVE, SP, "live", "--day", str(d), "--out", out, "--asof", str(asof),
-                                         "--budget-s", str(IFS_BUDGET_S)], cwd=HERE, env=dict(os.environ, LAB_SP=SP),
-                                        stdout=open(f"{out}/ifs.log", "w"), stderr=subprocess.STDOUT)
+            ifs_proc = launch("ifs", [OMPY, "-I", IFS_LIVE, SP, "live", "--day", str(d), "--out", out, "--asof", str(asof),
+                                      "--budget-s", str(IFS_BUDGET_S)], dict(os.environ, LAB_SP=SP), f"{out}/ifs.log")
             t_ifs = time.time()
         except Exception as e:  # noqa: BLE001
-            ifs["error"] = f"IFS step not started: {e!r}"
+            ifs["error"] = f"IFS step not started: {clean_err(e, 250, SP)}"
             print(f"matchedifs: {ifs['error']}", flush=True)
 
     # 1) fetch
     if not a.skip_fetch:
-        r = subprocess.run([PY, f"{HERE}/live_fetch.py", "--day", str(d), "--outdir", out], cwd=HERE,
-                           stdout=open(f"{out}/fetch.log", "w"), stderr=subprocess.STDOUT, timeout=RUN_TIMEOUT)
+        r = launch("fetch", [PY, f"{HERE}/live_fetch.py", "--day", str(d), "--outdir", out], dict(os.environ, LAB_SP=SP),
+                   f"{out}/fetch.log")
+        try:
+            r.wait(timeout=RUN_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            kill_group(r, grace=5.0)   # live_fetch kills its s3_weather child on SIGTERM
+            sys.exit(f"fetch killed after {RUN_TIMEOUT}s, see {out}/fetch.log; rerun, or --skip-fetch on an earlier snapshot")
         if r.returncode != 0:
             sys.exit(f"fetch failed (exit {r.returncode}), see {out}/fetch.log; rerun, or --skip-fetch on an earlier snapshot")
     t_fetch = time.time()
@@ -254,7 +350,7 @@ def main():
         flog.setdefault("emergency_weather", filled)
         for k, v in filled.items():
             flog["weather"].setdefault(k, {})["source"] = f"EMERGENCY fill: {v}"
-        json.dump(flog, open(f"{out}/fetch_log.json", "w"), indent=1, default=str)
+        atomic_write(f"{out}/fetch_log.json", json.dumps(flog, indent=1, default=str))
         chk = check_inputs(d, out)
         chk["emergency_weather"] = filled
     print(json.dumps(chk, indent=1), flush=True)
@@ -275,7 +371,7 @@ def main():
         grid_src, grid_fetch = "grid_prev_live (this run)", pd.Timestamp(flog["grid_prev_live"]["fetched_utc"])
     else:
         fn = f"{SP}/fresh_data/grid_prev.parquet"
-        grid_src, grid_fetch = f"{fn} (earlier fetch)", pd.Timestamp(os.path.getmtime(fn), unit="s", tz="UTC")
+        grid_src, grid_fetch = f"{rel(fn, SP)} (earlier fetch)", pd.Timestamp(os.path.getmtime(fn), unit="s", tz="UTC")
     grid_ok = need <= grid_fetch
     chk["matched_d2_source"] = {"source": grid_src, "fetched_utc": str(grid_fetch), "needs_issue_by": str(need), "ok": bool(grid_ok)}
     print(f"matched d2 history: {chk['matched_d2_source']}", flush=True)
@@ -288,8 +384,7 @@ def main():
             try:
                 ifs_proc.wait(timeout=max(1, t_ifs + IFS_WAIT_S - time.time()))
             except subprocess.TimeoutExpired:
-                ifs_proc.kill()
-                ifs_proc.wait()
+                kill_group(ifs_proc)
             ifs["exit"] = ifs_proc.returncode
             ifs["secs"] = round(time.time() - t_ifs, 1)
             meta = json.load(open(f"{out}/ifs_live.json")) if os.path.exists(f"{out}/ifs_live.json") else {}
@@ -301,19 +396,19 @@ def main():
             else:
                 ifs["skipped"] = "no valid IFS frame" if grid_ok else "d2 grid history not genuine (as matched)"
         except Exception as e:  # noqa: BLE001
-            ifs["error"] = repr(e)[:300]
+            ifs["error"] = clean_err(e, 300, SP)
     chk["matchedifs_ifs"] = ifs
     # upstream (comparison only, E-upstream-live): launched last, one thread, niced; never stops the others
     up = {"enabled": not a.no_upstream}
     up_proc = None
     if not a.no_upstream:
         try:
-            up_env = dict(env, OMP_NUM_THREADS="1", UPSTREAM_GAS="harness")
-            up_proc = launch("upstream", ["nice", "-n", "19", PY, UPSTREAM_BT, "--days", str(d), "--out", f"{out}/runs/upstream"],
+            up_env = dict(env, OMP_NUM_THREADS="1", UPSTREAM_GAS="harness", PYTHONDONTWRITEBYTECODE="1")
+            up_proc = launch("upstream", ["nice", "-n", "19", PY, "-B", UPSTREAM_BT, "--days", str(d), "--out", f"{out}/runs/upstream"],
                              up_env, f"{out}/run_upstream.log")
             up["started_utc"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         except Exception as e:  # noqa: BLE001
-            up["error"] = f"not started: {e!r}"[:300]
+            up["error"] = f"not started: {clean_err(e, 280, SP)}"
             print(f"upstream: {up['error']}", flush=True)
     if ifs.get("enabled"):
         print(f"matchedifs IFS: exit {ifs.get('exit')}, ok {ifs.get('ok')}, run on D {ifs.get('run_on_D')}, "
@@ -344,7 +439,7 @@ def main():
         try:
             p.wait(timeout=max(1, stops[name] - time.time()))
         except subprocess.TimeoutExpired:
-            p.kill()
+            kill_group(p)
         secs[name] = round(time.time() - t_fetch, 1)
         print(f"[{datetime.now(timezone.utc):%H:%M:%S}Z] {name} exit {p.returncode} after {secs[name]}s", flush=True)
     if up_proc is not None:
@@ -353,20 +448,19 @@ def main():
             try:
                 up_proc.wait(timeout=max(1, min(up_stop, time.time() + UPSTREAM_GRACE_S) - time.time()))
             except subprocess.TimeoutExpired:
-                up_proc.kill()
-                up_proc.wait()
+                kill_group(up_proc)
                 killed = True
             up |= {"exit": up_proc.returncode, "killed_at_hard_stop": killed}
             if killed or up_proc.returncode != 0:
                 lines = [ln.strip() for ln in open(f"{out}/run_upstream.log", errors="replace") if ln.strip()] or [""]
                 why = next((ln for ln in reversed(lines) if "FAILED" in ln or "Error" in ln), lines[-1])   # the cause, not "done in"
-                up["error"] = ("killed at its hard stop" if killed else f"exit {up_proc.returncode}: {why}")[:300]
+                up["error"] = clean_err("killed at its hard stop" if killed else f"exit {up_proc.returncode}: {why}", 300, SP)
             # its own finish time (the npz written), not when the wait above reaped it
             ufn = f"{out}/runs/upstream/{d}.npz"
             secs["upstream"] = round((os.path.getmtime(ufn) if os.path.exists(ufn) else time.time()) - t_fetch, 1)
             print(f"[{datetime.now(timezone.utc):%H:%M:%S}Z] upstream exit {up_proc.returncode}{' (killed at its hard stop)' if killed else ''}", flush=True)
         except Exception as e:  # noqa: BLE001
-            up["error"] = repr(e)[:300]
+            up["error"] = clean_err(e, 300, SP)
 
     # 4) assemble
     D = day_index(d)
@@ -384,7 +478,9 @@ def main():
             df = base.copy()
             for m in MEMBERS:
                 df[m if m != "issued" else "blend"] = np.round(z[m], 4)
-            ok[name] = bool(np.isfinite(df[["trees", "timestral", "market", "blend"]].to_numpy()).all())
+            ok[name] = in_bounds(df[["trees", "timestral", "market", "blend"]])   # finite and within -50..400 ct/kWh
+            if not ok[name]:
+                print(f"{name}: forecast not finite or outside {PRICE_BOUNDS} ct/kWh: not usable", flush=True)
             metas[name] = json.loads(str(z["meta"]))
             frames[name] = df
             for c in ("trees", "timestral", "market", "blend"):
@@ -402,7 +498,7 @@ def main():
         except Exception as e:  # noqa: BLE001 - only the matchedifs shadow may fail here without stopping the issue
             if name != "matchedifs":
                 raise
-            print(f"matchedifs output not usable: {e!r}", flush=True)
+            print(f"matchedifs output not usable: {clean_err(e, 300, SP)}", flush=True)
             ok[name] = False
             frames.pop(name, None)
             metas.pop(name, None)
@@ -417,7 +513,7 @@ def main():
             um = json.loads(str(z["meta"]))
             assert um.get("mode") == "live" and um.get("cutoff") == str(D[0] - pd.Timedelta(minutes=15)), "upstream: not a live run for D"
             fc = np.asarray(z["upstream"], dtype=float)
-            assert np.isfinite(fc).all(), "upstream: non-finite forecast"
+            assert in_bounds(pd.DataFrame({"u": fc})), f"upstream: forecast not finite or outside {PRICE_BOUNDS} ct/kWh"
             udf = base.copy()
             udf["blend"] = np.round(fc, 4)
             allcols["upstream_blend"] = udf["blend"]
@@ -434,7 +530,7 @@ def main():
             ok["upstream"] = False
             frames.pop("upstream", None)
             metas.pop("upstream", None)
-            up.setdefault("error", f"output not usable: {e!r}"[:300])
+            up.setdefault("error", clean_err(f"output not usable: {clean_err(e, 280, SP)}", 300, SP))
             print(f"upstream: {up['error']}", flush=True)
     chk["upstream"] = up
     # S's rule (2026-11-26 16:00): team forecast = frozen champion config on live inputs, else the app; matched = shadow
@@ -456,18 +552,15 @@ def main():
                 f"# weather per store (source: primary = api.open-meteo.com, fallback = previous-runs-api same request, stored = earlier fetch): {wsrc}\n")
 
     for name, df in frames.items():
-        with open(f"{out}/forecast_{d}_{name}.csv", "w") as f:
-            f.write(header(roles[name]))
-            df.to_csv(f, index=False)
-    with open(f"{out}/forecast_{d}_all.csv", "w") as f:
-        f.write(header("all members of app / champion / matched(shadow) / matchedifs(shadow, if it ran), upstream_blend (comparison, if it ran), "
-                       "plus residual load in GW"))
-        allcols.to_csv(f, index=False)
+        atomic_write(f"{out}/forecast_{d}_{name}.csv", header(roles[name]) + df.to_csv(index=False))
+    atomic_write(f"{out}/forecast_{d}_all.csv",
+                 header("all members of app / champion / matched(shadow) / matchedifs(shadow, if it ran), upstream_blend (comparison, if it ran), "
+                        "plus residual load in GW") + allcols.to_csv(index=False))
     tf = frames[team].copy()
     tf.insert(2, "source", team)
-    with open(f"{out}/team_forecast_{d}.csv", "w") as f:
-        f.write(header(f"TEAM FORECAST = {team}" + ("" if team == "champion" else " (champion failed or missed the deadline)")))
-        tf.to_csv(f, index=False)
+    atomic_write(f"{out}/team_forecast_{d}.csv",
+                 header(f"TEAM FORECAST = {team}" + ("" if team == "champion" else " (champion failed or missed the deadline)"))
+                 + tf.to_csv(index=False))
 
     # input log
     log = {"label": label,
@@ -479,7 +572,7 @@ def main():
            "hosts": sorted({r["host"] for r in flog.get("requests", [])}),
            "run_meta": {n: {k: m.get(k) for k in ("secs", "weather", "train_last_DE", "train_rows_stage1_DE", "rl_extra",
                                                   "rows_beyond_cutoff_dropped", "last_known_price", "blend_is_mean_of_thirds")} for n, m in metas.items()}}
-    json.dump(log, open(f"{out}/input_log_{d}.json", "w"), indent=1, default=str)
+    atomic_write(f"{out}/input_log_{d}.json", json.dumps(log, indent=1, default=str))
     pub = flog.get("published_on_D", {})
     md = [f"# Input log, DE day-ahead forecast for {d} ({log['label']})", "",
           f"- gate {gate} UTC; run {log['started_utc']} -> {log['finished_utc']} UTC; runtime {log['runtime_s']}",
@@ -499,31 +592,37 @@ def main():
                f"{ifs.get('exit')} in {ifs.get('secs')} s, archive {ifs.get('archive')}"
                + (f"; NOT run: {ifs.get('skipped') or ifs.get('error')}" if "matchedifs" not in jobs and ifs.get("enabled") else "")]
     except Exception as e:  # noqa: BLE001
-        md += [f"- ECMWF IFS (matchedifs): log line failed {e!r}"]
+        md += [f"- ECMWF IFS (matchedifs): log line failed {clean_err(e, 200, SP)}"]
     if up.get("enabled"):
         md += [f"- upstream 9c0c17c (comparison): ok {ok.get('upstream')}, exit {up.get('exit')}, own secs {up.get('secs_own')}, "
                f"train {up.get('train_first')} .. {up.get('train_last')}, {up.get('n_features')} features, staging == champion "
                f"{up.get('staging_equal_champion')}" + (f"; FAILED: {up.get('error')}" if not ok.get("upstream") else "")]
     else:
         md += ["- upstream 9c0c17c (comparison): switched off (--no-upstream)"]
-    open(f"{out}/input_log_{d}.md", "w").write("\n".join(md) + "\n")
+    atomic_write(f"{out}/input_log_{d}.md", "\n".join(md) + "\n")
     names = [f for f in sorted(os.listdir(out)) if f.endswith(".csv") or f.startswith("input_log_")]
     sums = {f: sha256(f"{out}/{f}") for f in names}
-    open(f"{out}/SHA256SUMS", "w").write("".join(f"{h}  {f}\n" for f, h in sums.items()))
+    atomic_write(f"{out}/SHA256SUMS", "".join(f"{h}  {f}\n" for f, h in sums.items()))
     print(f"\n{log['label']} D={d}: team forecast = {team} ({out}/team_forecast_{d}.csv)")
     for f, h in sums.items():
         print(f"SHA-256 {h}  {f}")
     print(f"total runtime {time.time() - t0:.0f}s")
-    # text note for the repo (no data): hashes, absolute paths, input log
+    # text note for the repo (no data): hashes, paths relative to $LAB_SP, input log
     note_dir = f"{REPO}/docs/live"
     os.makedirs(note_dir, exist_ok=True)
     note = f"{note_dir}/{'dry_' if a.dry_run else ''}{d}.md"
-    with open(note, "w") as f:
-        f.write(f"# {label}: DE day-ahead forecast for {d}\n\nTeam forecast: **{team}** "
-                f"(`{out}/team_forecast_{d}.csv`). Runs ok: {ok}. Runtime (s): {log['runtime_s']}.\n\n"
-                "Files (in the scratchpad, not in the repo) and SHA-256:\n\n")
-        f.write("".join(f"- `{h}`  `{out}/{fn}`\n" for fn, h in sums.items()))
-        f.write("\n" + open(f"{out}/input_log_{d}.md").read().split("\n", 1)[1])
+    if os.path.exists(note):   # never overwrite a record note: write next to it and say so
+        k = 2
+        while os.path.exists(f"{note[:-3]}_{k}.md"):
+            k += 1
+        print(f"note {note} exists; not overwritten, writing {note[:-3]}_{k}.md instead", file=sys.stderr)
+        note = f"{note[:-3]}_{k}.md"
+    ro = rel(out, SP)
+    atomic_write(note, f"# {label}: DE day-ahead forecast for {d}\n\nTeam forecast: **{team}** "
+                       f"(`{ro}/team_forecast_{d}.csv`). Runs ok: {ok}. Runtime (s): {log['runtime_s']}.\n\n"
+                       "Files (in the scratch directory, not in the repo; the data repository holds copies) and SHA-256:\n\n"
+                       + "".join(f"- `{h}`  `{ro}/{fn}`\n" for fn, h in sums.items())
+                       + "\n" + open(f"{out}/input_log_{d}.md").read().split("\n", 1)[1])
     print(f"note: {note}")
 
 

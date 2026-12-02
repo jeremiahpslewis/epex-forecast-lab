@@ -1,4 +1,6 @@
-> The app's README from the fork jeremiahpslewis/EpexPredictor at 489a6b8 (`README.md`), verbatim. Links to `research/`, `proxmox/`, `Dockerfile` and `compose.yaml` refer to the fork; those were not migrated (`docs/MIGRATION.md`).
+> The app's README from the fork at 489a6b8 (deleted 2026-12-02; provenance in `docs/MIGRATION.md`), verbatim except for the two install commands marked below. Links to `research/`, `proxmox/`, `Dockerfile` and `compose.yaml` refer to the fork; those files were left in the fork and are not part of this repository.
+>
+> **Deployment:** the Dockerfile, `compose.yaml` and the `proxmox/` scripts described below were left in the fork. Install the lab (app API plus the operational timers) with `install/` instead: see `README.md`, "Install".
 
 # EPEX day-ahead price prediction
 
@@ -230,7 +232,7 @@ Without Entso-E API access
 The two scripts in [`proxmox/`](proxmox/) create an LXC container on a Proxmox VE host and install EpexPredictor in it as a systemd service. They are written like the [community-scripts](https://community-scripts.org) and run on their engine, so the usual dialog with default and advanced settings appears. Run this in the shell of the Proxmox host:
 
 ```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/jeremiahpslewis/EpexPredictor/main/proxmox/ct/epexpredictor.sh)"
+# (fork script, no longer available; use install/ct/epex-forecast-lab.sh, see README.md "Install")
 ```
 
 The container gets 2 cores, 4 GB of memory and 6 GB of disk by default, and the API listens on port 8000. It answers once the first download of price and weather data has finished, which takes a quarter of an hour or more. `update` in the shell of the container pulls the latest code.
@@ -245,7 +247,7 @@ systemctl restart epexpredictor
 To try another branch of the repository, for example of a pull request, run in the container (`--timestral` also installs and switches on Timestral; running it again updates, and `main` switches back):
 
 ```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/jeremiahpslewis/EpexPredictor/<branch>/proxmox/switch-branch.sh)" _ <branch> --timestral
+# (fork script, no longer available)
 ```
 
 For Timestral by hand, also in the container:

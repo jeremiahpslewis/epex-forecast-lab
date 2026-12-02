@@ -3,7 +3,7 @@
 Scripts here: `common.py` (data, app-feature port, weather-age maps, bootstrap), `run.py` (one candidate/protocol/period),
 `anatomy.py`, `score.py`, `combo.py` (post-hoc combinations), `bylead.py`, `daily_load.py` (refit-cadence check), `mix.py`
 (descriptive Timestral mix). Expectations, written before each run: `EXPECTATIONS.md` (E1-E4). Outputs and tables in
-/tmp/claude-0/-home-user-EpexPredictor/d6125cc0-c431-5b93-a06f-0110cd871ab6/scratchpad/out/rl/ (`*.npz`, `score_*.txt`,
+$SP/out/rl/ (`*.npz`, `score_*.txt`,
 `combo_*.txt`, `anatomy_base_rolling.txt`, `anatomy_base_spring.txt`, `bylead.txt`, `mix_rolling.txt`, `logs/daily.log`).
 
 ## Setup

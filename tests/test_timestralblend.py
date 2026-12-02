@@ -114,6 +114,7 @@ class TestTimestralBlend:
         assert calls[0][1].shape[0] == without
 
         monkeypatch.setenv("EPEXPREDICTOR_TIMESTRAL_MODEL", "some-model")
+        monkeypatch.setenv("EPEXPREDICTOR_TIMESTRAL_REVISION", "0123abc")
         monkeypatch.setitem(__import__("sys").modules, "timestral", object())
         assert TimestralBlend.from_env().residual_load is True
         monkeypatch.setenv("EPEXPREDICTOR_TIMESTRAL_RESIDUAL_LOAD", "false")
@@ -217,5 +218,21 @@ class TestRevisions:
 
         assert blend is not None and blend.revision == "main"
 
-    def test_unknown_model_loads_the_latest_revision(self):
+    def test_unknown_model_has_no_revision(self):
         assert TimestralBlend("someone/other-model").revision is None
+
+    def test_unknown_model_without_revision_is_not_loaded(self):
+        with pytest.raises(ValueError, match="EPEXPREDICTOR_TIMESTRAL_REVISION"):
+            TimestralBlend("someone/other-model")._load()
+
+    def test_unknown_model_without_revision_is_switched_off(self, monkeypatch):
+        monkeypatch.setenv("EPEXPREDICTOR_TIMESTRAL_MODEL", "someone/other-model")
+        monkeypatch.delenv("EPEXPREDICTOR_TIMESTRAL_REVISION", raising=False)
+        monkeypatch.setitem(__import__("sys").modules, "timestral", object())
+        assert TimestralBlend.from_env() is None
+
+    def test_unknown_model_with_revision(self, monkeypatch):
+        monkeypatch.setenv("EPEXPREDICTOR_TIMESTRAL_MODEL", "someone/other-model")
+        monkeypatch.setenv("EPEXPREDICTOR_TIMESTRAL_REVISION", "0123abc")
+        monkeypatch.setitem(__import__("sys").modules, "timestral", object())
+        assert TimestralBlend.from_env().revision == "0123abc"
