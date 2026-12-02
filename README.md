@@ -7,6 +7,8 @@ A research lab for day-ahead price forecasts for Germany. It is built around the
 - **Daily operation (current commands):** [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
 - **Licence and attribution:** [`LICENSE`](LICENSE) (BSD 3-Clause, Adrian Batzill and contributors, for the app) and
   [`NOTICE.md`](NOTICE.md) (copyright of the fork's modifications, `lab/` and `docs/`).
+- **Data licences** (terms of each data source and model, required attribution, what may be published):
+  [`docs/DATA_LICENCES.md`](docs/DATA_LICENCES.md).
 - **Data** (issued forecasts, hashes, input logs, scores, logged inputs; no prices): the separate repository
   `epex-forecast-data`.
 
