@@ -69,8 +69,8 @@ blend MAE ranged from about 0.4 to 3.2 on the stored days); the table is a runni
 | 2026-11-30 (Mon) | | | | | | — | not issued (work paused by the user) |
 | 2026-12-01 (Tue) | 3.657 | 0.972 | 0.979 | 0.923 | +0.006 | 11-30 09:32 | inputs from the 00:15 UTC snapshot (morning fetch timed out; fixed since, 1d50abf); hashes in `E/live/2026-12-01.md` |
 | 2026-12-02 (Wed) | 2.889 | 1.400 | 1.364 | 1.219 | −0.036 | 12-01 09:28 | fresh fetch, all weather from the Open-Meteo API; hashes in `E/live/2026-12-02.md` |
-| 2026-12-03 (Thu) | | | | | | 12-02 09:26 | fresh fetch, all weather from the Open-Meteo API; first day with `matchedifs` and upstream (9c0c17c) shadows; hashes in `E/live/2026-12-03.md` |
-| **mean, 4 days** | 2.673 | 1.027 | 1.025 | 0.977 | −0.003 | | |
+| 2026-12-03 (Thu) | 26.628 | 18.338 | 18.301 | 18.523 | −0.037 | 12-02 09:26 | price spike: actual mean 55.8 ct/kWh, max 99.4 (forecasts ~37.6); `matchedifs` 18.442, upstream 26.597; fresh fetch, all weather from the Open-Meteo API; first day with `matchedifs` and upstream (9c0c17c) shadows; hashes in `E/live/2026-12-03.md` |
+| **mean, 5 days** | 7.464 | 4.489 | 4.480 | 4.486 | −0.010 | | without 12-03: naive 2.673, app 1.027, champion 1.024, matched 0.977 |
 
 Members on 2026-11-29: app 1.013 / 1.000 / 1.027; champion 0.992 / 0.977 / 1.009; `matched` 0.966 / 0.914 / 0.966.
 Residual load 2026-11-28 (GW MAE): champion trees 2.05, mixed 1.35; `matched` trees 1.62, mixed 1.59.
