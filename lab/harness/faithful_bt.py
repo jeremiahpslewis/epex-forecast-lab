@@ -175,6 +175,7 @@ RL_PUB_LATENCY = pd.Timedelta(hours=2)
 RL_LEAN = os.environ.get("FAITHFUL_RL_LEAN", "") == "1"
 RL_HOLDOUT = pd.Timedelta(hours=36)     # held-out load models: rows < first slot of D - 36 h (= up to D-2 11:45 local)
 D2_HIST = f"{SP}/dense/hist.parquet"
+D2_HIST_LIVE = f"{SP}/dense/grid_prev_hist.parquet"   # live d2 history, owner-approved 2026-12-02
 
 
 class RLState:
@@ -232,6 +233,8 @@ def load_d2_history() -> pd.DataFrame:
     h = pd.read_parquet(D2_HIST)
     if FRESH or LIVE:
         h = h.combine_first(pd.read_parquet(f"{FRESH_DIR}/grid_prev.parquet"))
+    if LIVE and os.path.exists(D2_HIST_LIVE):     # accumulated mornings (lab/live/grid_hist.py): fills gaps only
+        h = h.combine_first(pd.read_parquet(D2_HIST_LIVE))
     if LIVE and live_grid_prev() is not None:   # the morning's previous-runs fetch first
         h = live_grid_prev().combine_first(h)
     names = {"w120": "wind", "sw": "radiation", "t2": "temp"}

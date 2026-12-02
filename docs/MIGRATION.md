@@ -255,9 +255,18 @@ the fork, run from scratch, not from the fork's checkout.
 
 ### Open items that need the owner's approval
 
-- **(B2) `matched` / `matchedifs` d2 history.** `load_d2_history` in `lab/harness/faithful_bt.py` does not accumulate the
-  daily `grid_prev_live` files, so these shadows lose training history from about D = 2026-12-08. The fix is a harness
-  change and waits for approval.
+- **(B2) `matched` / `matchedifs` d2 history: fixed 2026-12-02 (owner-approved harness change).**
+  - **The problem:** `load_d2_history` did not accumulate the daily `grid_prev_live` files, so these shadows would have
+    lost training history from about D = 2026-12-08.
+  - **The fix:** `lab/live/grid_hist.py` keeps `$LAB_SP/dense/grid_prev_hist.parquet`. `live_fetch.py` adds each
+    morning's file to it, using Open-Meteo API fetches only and only rows up to the fetch time + 24 h. Later rows still
+    change between fetches: two API fetches agree exactly up to about fetch + 41 h. The first stored value wins.
+  - **How the harness uses it:** only in live mode, and only to fill cells that the static files and the morning's file
+    lack. Every forecast that was possible before is therefore unchanged: the 12-03 replay is bit-identical.
+  - **Seeding:** from the live directories of 11-29, 12-01 and 12-03. The 12-02 directory was skipped because its file
+    came from S3. The history covers 2026-11-21..12-03 09:00 UTC with no gap.
+  - **Effect on the records:** both shadows' forward records from D = 2026-12-04 run on the corrected history, noted in
+    `docs/TRIALS.md`.
 - **(B3) Emergency weather fill.** `emergency_weather` in `live_forecast.py` fills from `prev_<zone>.parquet` in
   `$LAB_SP/fresh_data`, which ends on 2026-11-28. It gets staler every day until `fetch_fresh.py` is rerun or the fill
   reads the live snapshots.

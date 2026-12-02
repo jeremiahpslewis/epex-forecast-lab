@@ -428,6 +428,14 @@ def main():
                     log["grid_prev_live"] = grid_prev_runs_s3(d, f"{outdir}/grid_prev_live.parquet") | {"api_error": clean_err(e, 200, SP)}
                 except Exception as e2:  # noqa: BLE001
                     log["grid_prev_live"]["s3_error"] = clean_err(e2, 300, SP)
+        # persistent d2 history for the matched/matchedifs boosters (grid_hist.py; API-sourced files only)
+        if "error" not in log["grid_prev_live"]:
+            try:
+                from grid_hist import accumulate
+                log["grid_prev_live"]["hist"] = accumulate(f"{outdir}/grid_prev_live.parquet", log["grid_prev_live"]["fetched_utc"],
+                                                           log["grid_prev_live"].get("source", "api"))
+            except Exception as e:  # noqa: BLE001 - never stops the fetch
+                log["grid_prev_live"]["hist"] = {"error": clean_err(e, 200, SP)}
     log["openmeteo_model_runs_at_end"] = model_meta()
     # snapshot of the stores the forecast reads (the persistent directory moves on the next day)
     snap = f"{outdir}/stores"
