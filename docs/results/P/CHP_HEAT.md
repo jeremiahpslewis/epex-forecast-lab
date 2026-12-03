@@ -55,8 +55,8 @@ Control curves, with the level from the mean shift of the 7 days before D and th
 | | FIT (636 d) | HELD (343 d) | EXT (24 d) |
 |---|---|---|---|
 | control | 1.598 | 1.824 | 4.075 |
-| b = 0.466 (fitted on FIT) | +0.026 [+0.014, +0.039] | +0.031 [+0.009, +0.053] | −0.110 [−0.200, −0.021] |
-| b = 0.435 (all data) | +0.024 | +0.028 | −0.106 |
+| b = 0.466 (fitted on FIT) | +0.026 [+0.014, +0.039] | +0.031 [+0.009, +0.053] | −0.103 [−0.192, −0.014] |
+| b = 0.435 (all data) | +0.024 | +0.028 | −0.098 |
 | slope of the 7-day-mean level error on the HDD change (GW per degree) | −0.09 (corr −0.04) | −0.27 (corr −0.10) | +1.36 (corr +0.42) |
 
 ## Reading
@@ -68,7 +68,7 @@ Control curves, with the level from the mean shift of the 7 days before D and th
 
   On FIT and HELD these offset the gas, so the shift has no net temperature slope. A must-run block that moves with
   temperature therefore only adds error.
-- **The exception is winter 2026.** In EXT the level error does move with cold, and the variant helps by 0.11. That is
+- **The exception is winter 2026.** In EXT the level error does move with cold, and the variant helps by 0.10. That is
   the same regime as the gas anomaly above. Twenty-four days are not enough to set a rule, but it marks winter 2026 as
   different from the training years.
 - **For the structural model:** heat-bound CHP belongs on the supply side with temperature as its driver. It has to be

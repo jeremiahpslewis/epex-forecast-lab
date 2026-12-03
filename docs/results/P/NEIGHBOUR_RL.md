@@ -7,7 +7,7 @@ particular, does it improve 2026-12-03, now that the neighbours' forecasts for 2
 
 **Answer: not as a whole.**
 - **Criterion:** fails. HELD is unchanged in the mean, but the interval is too wide to meet the bound. EXT gets worse
-  by 0.21 (not significant).
+  by 0.35 (not significant).
 - **Tight hours:** the term improves them in every period, and moves 2026-12-03 in the right direction. On that day
   the neighbours' forecasts take 10.5 GW off German imports, about two standard deviations below normal.
   - **Publication timing (checked afterwards).** Several neighbour series are not published by the gate: the FR, PL,
@@ -54,7 +54,7 @@ Fixed before scoring.
 |---|---|---|---|---|---|
 | control | 1.598 | 1.824 | 4.075 | 3.425 | 39.8 / 19.03 |
 | with neighbour term | 1.454 | 1.828 | 4.421 | 3.952 | 43.7 / 15.22 |
-| difference [95%] | −0.144 [−0.205, −0.083] | +0.004 [−0.114, +0.122] | +0.207 [−0.379, +0.793] | | |
+| difference [95%] | −0.144 [−0.205, −0.083] | +0.004 [−0.114, +0.122] | +0.346 [−0.240, +0.932] | | |
 | tight quarter hours, control → term | 12.40 → 10.27 | 10.89 → 8.52 | 14.33 → 10.90 | | |
 
 2026-12-03: actual mean 55.8 ct/kWh.

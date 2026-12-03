@@ -6,7 +6,7 @@ market route does it, with Timestral, is the level error small enough that the s
 
 **Answer: no.**
 - **Level error:** Timestral reduces it to an RMS of 2.0–2.8 GW, from about 4.8 GW.
-- **Penalty for steeper curves:** it falls from +0.89 to +0.025 ct/kWh on the held-out days.
+- **Penalty for steeper curves:** it falls from +0.89 to +0.026 ct/kWh on the held-out days.
 - **Gain:** there is none. On HELD the recalibrated curves are still slightly worse; on EXT they are better by an
   amount that is not significant.
 - **2026-12-03:** still missed. The recalibrated curves give a mean of 43.2 against an actual 55.8 (MAE 13.4); the
@@ -39,9 +39,9 @@ Fixed before any day was scored.
 | variant | HELD MAE | vs Timestral control [95%] | HELD tight q.h. | EXT MAE (12-03 excluded) | vs control, EXT | 2026-12-03 mean / MAE |
 |---|---|---|---|---|---|---|
 | control, Timestral | 1.200 | | 6.11 | 2.625 (2.108) | | 42.0 / 14.51 |
-| recal90, Timestral | 1.226 | +0.025 [−0.000, +0.051] | 6.32 | 2.562 (2.093) | −0.117 [−0.343, +0.109] | 43.2 / 13.37 |
-| control, 7-day mean | 1.781 | +0.597 [+0.461, +0.732] | 8.30 | 4.075 (3.425) | +1.459 | 39.8 / 19.03 |
-| recal90, 7-day mean | 2.650 | +1.477 [+1.088, +1.865] | 7.73 | 6.167 (6.013) | +2.806 | 54.2 / 9.70 |
+| recal90, Timestral | 1.226 | +0.026 [+0.001, +0.052] | 6.32 | 2.562 (2.093) | −0.063 [−0.289, +0.163] | 43.2 / 13.37 |
+| control, 7-day mean | 1.781 | +0.581 [+0.446, +0.717] | 8.30 | 4.075 (3.425) | +1.450 | 39.8 / 19.03 |
+| recal90, 7-day mean | 2.650 | +1.450 [+1.062, +1.838] | 7.73 | 6.167 (6.013) | +3.542 | 54.2 / 9.70 |
 
 2026-12-03: actual mean 55.8 ct/kWh. "Tight" quarter hours are those with price above twice the gas cost index.
 

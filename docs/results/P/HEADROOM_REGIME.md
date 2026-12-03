@@ -6,7 +6,7 @@ says the market is tight keep the gain and avoid the cost?
 
 **Answer: yes, within the criterion fixed in advance, but the gain is small and not significant on 24 days.**
 - **HELD:** unchanged, at −0.000 [−0.003, +0.002]. The trigger fires in 0.6% of quarter hours.
-- **EXT:** better by 0.33 ct/kWh [−0.92, +0.25]. Without 2026-12-03 it is not worse (3.388 against 3.425).
+- **EXT:** better by 0.19 ct/kWh [−0.77, +0.39]. Without 2026-12-03 it is not worse (3.388 against 3.425).
 - **2026-12-03:** the forecast mean goes from 39.8 to 43.5, against an actual 55.8.
 - **Trigger quality:** in EXT it fires on tight hours with a precision of 0.94 and a recall of 0.63.
 - **Level diagnostic:** the neighbour effect is weak on ordinary days and much stronger than its linear coefficient
@@ -46,8 +46,8 @@ Script: `lab/market/headroom_bt.py` (protocol in its docstring). Data are in scr
 | quarter hours triggered | 1.0% | 0.6% | 4.4% | |
 | trigger precision / recall for price > 2 L | 0.65 / 0.33 | 0.51 / 0.20 | 0.94 / 0.63 | |
 | control | 1.598 | 1.824 | 4.075 | 3.425 |
-| neighbour term always | −0.144 [−0.205, −0.082] | −0.012 [−0.114, +0.090] | +0.159 [−0.355, +0.673] | 3.873 |
-| **regime** | −0.013 [−0.030, +0.005] | **−0.000 [−0.003, +0.002]** | **−0.333 [−0.915, +0.248]** | **3.388** |
+| neighbour term always | −0.143 [−0.205, −0.082] | −0.012 [−0.114, +0.090] | +0.276 [−0.238, +0.791] | 3.873 |
+| **regime** | −0.012 [−0.030, +0.005] | **−0.000 [−0.003, +0.002]** | **−0.187 [−0.768, +0.394]** | **3.388** |
 | tight q.h.: control / always / regime | 12.40 / 10.29 / 11.44 | 10.89 / 8.85 / 10.63 | 14.33 / 10.92 / 11.31 | |
 
 **2026-12-03.** The trigger is on in 59% of quarter hours. The forecast mean is 39.8 for the control and 43.5 for the
@@ -80,12 +80,52 @@ the change of the neighbour term against the past week. If the term is right, th
 - **Size of the gain.** On these periods the trigger fires rarely (0.6–4.4% of quarter hours), so the effect on mean
   MAE is small. Its value is on the days that matter.
 
+## Timestral level (`lab/market/headroom_ts_bt.py`)
+
+The same regime, with the level from the live route's Timestral forecast instead of the 7-day mean.
+- **Control:** route 1's Timestral control forecasts (`ROUTE1_TIMESTRAL.md`), on the same 196 days (every second HELD
+  day and all of EXT).
+- **Regime:** where I ≥ τ, a second Timestral forecast is used instead. Its shift history excludes the neighbour term,
+  and it clears with the day's term.
+- **Days rerun:** only 13 days have a triggered quarter hour; on every other day the regime equals the control.
+- **Threshold and criterion:** τ is unchanged (60.7 GW), and the criterion is the same, fixed before scoring.
+
+| | HELD (172 d) | EXT (24 d) | EXT without 12-03 | 2026-12-03 mean / MAE |
+|---|---|---|---|---|
+| quarter hours triggered | 0.9% | 4.6% | | 59% |
+| trigger precision / recall | 0.59 / 0.29 | 0.94 / 0.63 | | |
+| control, Timestral | 1.200 | 2.625 | 2.108 | 42.0 / 14.51 |
+| **regime, Timestral** | **+0.000 [−0.002, +0.003]** | **−0.193 [−0.756, +0.370]** | **2.062** | **45.6 / 10.94** |
+| tight q.h., control → regime | 6.11 → 6.14 | 13.45 → 10.58 | | |
+
+2026-12-03: actual mean 55.8 ct/kWh.
+
+**Reading:**
+- **The criterion holds in the live route's setting too.** HELD is unchanged, EXT is better in the mean, and EXT
+  without 2026-12-03 is better as well (2.108 → 2.062). The EXT gain is not significant on 24 days.
+- **2026-12-03:** the regime takes the Timestral forecast from 42.0 to 45.6, closing 3.6 of the 13.8 ct/kWh it was
+  missing; MAE goes from 14.5 to 10.9. This is the best forecast of that day so far from before-gate information
+  without making ordinary days worse.
+- **Tight EXT quarter hours:** the error falls by a fifth (13.45 → 10.58).
+- **HELD tight hours:** unchanged. The trigger catches only 29% of them, and the ones it catches gain little. Tight
+  hours in HELD are mostly not regional scarcity.
+
+## Correction to the intervals (2026-12-03, evening)
+
+`scarcity_bt.block_ci` returned the mean of 7-day block means as its point estimate. A short last block is then
+over-weighted. EXT has 24 days (3 × 7 + 3), so the block of 2026-12-01..03 counted with weight 1/4, and 2026-12-03 about
+twice. The point estimate is now the plain mean of the daily differences; the interval half-width is unchanged.
+- **Unaffected:** HELD on 343 days (49 full blocks).
+- **Corrected in this note and in TRIALS:** the EXT figures here and in `ROUTE1_TIMESTRAL.md`, `CHP_HEAT.md` and
+  `NEIGHBOUR_RL.md`, and the 172-day HELD figures of route 1. For example, the regime's EXT gain was first reported as
+  −0.333; it is −0.187.
+- **Decisions:** none change.
+
 ## Decision and next steps
 
 The regime passes its criterion in the core-forecast setting. Before any live shadow:
 
-1. **Live route setting.** Run the same regime with the live route's Timestral level, in the `route1_bt.py`
-   framework.
+1. **Live route setting:** done (section above); the criterion holds.
 2. **Publication timing.** Log at the 09:11 UTC run which neighbours' day-D forecasts are already on ENTSO-E. The live
    fetch has no ENTSO-E key today, so the live route would need one.
 3. **Tight-regime strength.** Test a larger neighbour multiplier inside the regime, as a separate backtest with the

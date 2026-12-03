@@ -235,9 +235,12 @@ def daily_mae(f, pred):
 
 def block_ci(d):
     """mean and 95% interval of a daily difference over 7-day block means"""
+    # point estimate: the plain mean of the daily differences. Until 2026-12-03 (evening) it was the mean of the block
+    # means, which over-weights a short last block (EXT: 24 days = 3 x 7 + 3, so 2026-12-03 counted about twice).
+    # Half-width: standard error of the block means, as before.
     d = d.dropna()
     b = d.groupby(np.arange(len(d)) // 7).mean()
-    m, s = b.mean(), b.std(ddof=1) / np.sqrt(len(b))
+    m, s = d.mean(), b.std(ddof=1) / np.sqrt(len(b))
     return m, m - 1.96 * s, m + 1.96 * s
 
 
