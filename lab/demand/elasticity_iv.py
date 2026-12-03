@@ -70,7 +70,7 @@ def build():
     print(f.describe().loc[["mean", "std", "min", "max"]].round(2).to_string())
 
 
-def design(f):
+def design(f, zcols=None):
     rl = f.tso_load - f.wind - f.solar
     Z = pd.DataFrame({"wind": f.wind, "solar": f.solar, "wind2": f.wind ** 2, "wind_solar": f.wind * f.solar,
                       **{f"hinge{int(k)}": np.maximum(rl - k, 0.0) for k in KNOTS}})
@@ -82,6 +82,8 @@ def design(f):
     X = np.column_stack([f.price / 100.0, np.maximum(f.price - 2 * f.L, 0.0) / 100.0])
     day = pd.factorize(pd.Index(loc.date))[0]
     std = lambda M: ((M - M.mean()) / M.std().replace(0, 1)).to_numpy(float)  # noqa: E731
+    if zcols:
+        Z = Z[list(zcols)]
     return std(Z), std(W), X, day, list(Z.columns)
 
 
@@ -176,14 +178,21 @@ def main():
     ap.add_argument("--warmup", type=int, default=500)
     ap.add_argument("--chains", type=int, default=2)
     ap.add_argument("--start", default=None)
+    ap.add_argument("--hours", choices=("all", "night"), default="all",
+                    help="night = 20:00-06:00 local: no solar, so rooftop PV cannot reach measured load")
+    ap.add_argument("--z", default=None, help="comma-separated instrument subset, e.g. wind,wind2")
     a = ap.parse_args()
     if a.cmd == "build":
         return build()
     f = pd.read_parquet(f"{OUT}/frame.parquet")
     if a.start:
         f = f.loc[a.start:]
+    if a.hours == "night":
+        h = f.index.tz_localize("UTC").tz_convert("Europe/Berlin").hour
+        f = f[(h < 6) | (h >= 20)]
     f = f.iloc[:: a.thin]
-    Z, W, X, day, zn = design(f)
+    Z, W, X, day, zn = design(f, a.z.split(",") if a.z else None)
+    tag = f"_thin{a.thin}" + (f"_{a.start}" if a.start else "") + ("_night" if a.hours == "night" else "") + (f"_z-{a.z.replace(',', '-')}" if a.z else "")
     print(f"{len(f)} hours, {day.max() + 1} days; first-stage F (price, above-knee): {np.round(first_stage(Z, W, X), 1)}; "
           f"hours above the knee: {int((X[:, 1] > 0).sum())}")
     t0 = time.time()
@@ -210,7 +219,8 @@ def main():
         mc = run_mcmc(Z, W, X, day, y, a.draws, a.warmup, a.chains)
         s = summary(mc)
         s.update(outcome=a.outcome, thin=a.thin, hours=len(f), secs=round(time.time() - t0))
-        json.dump(s, open(f"{OUT}/fit_{a.outcome}_thin{a.thin}{'_' + a.start if a.start else ''}.json", "w"), indent=1)
+        s.update(hours=a.hours, z=zn)
+        json.dump(s, open(f"{OUT}/fit_{a.outcome}{tag}.json", "w"), indent=1)
         for k, v in s.items():
             print(k, [tuple(round(x, 3) for x in t) if isinstance(t, tuple) else t for t in v] if isinstance(v, list) else v)
     print(f"{time.time() - t0:.0f}s")
