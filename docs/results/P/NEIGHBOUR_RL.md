@@ -61,7 +61,8 @@ Fixed before scoring.
 
 - **The neighbours carry the tight-day signal.** In every period the term lowers the error in tight quarter hours by
   15–25%, and on 2026-12-03 it moves the forecast four of the sixteen missing ct/kWh in the right direction. This is
-  the first input in this series of backtests that does so from information available before the gate.
+  the first input in this series of backtests that does so from information available before the gate (with the
+  late series held at their mean).
 - **It costs on ordinary days, especially in EXT.** In EXT the term averages −5.7 GW, against 0 ± 4.4 where it was
   fitted. A linear term that far outside its range moves the level on days that were not tight. The HELD interval is
   wide (±0.12) because the term changes many days a little in both directions.

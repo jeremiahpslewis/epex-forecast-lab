@@ -9,7 +9,7 @@ overlap). Core forecast as scarcity_bt.forecast: level = mean shift of the 7 day
 Criterion (fixed before scoring): HELD upper 95% bound of the difference <= +0.05 ct/kWh and EXT better than the
 control; HELD has been scored many times before, so its result is exploratory. Also reported: 2026-12-03, tight
 quarter hours, and the same with a Timestral level is NOT run here.
-usage: LAB_SP=... python lab/market/nb_core_bt.py
+usage: LAB_SP=... python lab/market/nb_core_bt.py [none|lag|drop]
 """
 import os
 import sys
@@ -30,11 +30,18 @@ class WithNeighbours(S.Curve):
 
 
 f = S.load()
-nbrl = pd.read_parquet(f"{SP}/entsoe/neighbours/nb_rl.parquet")[S.NB]
+LATE = sys.argv[1] if len(sys.argv) > 1 else "none"     # none | lag | drop (see nb_forecasts.LATE)
+nbrl = pd.read_parquet(f"{SP}/entsoe/neighbours/{ {'none': 'nb_rl', 'lag': 'nb_rl_lag', 'drop': 'nb_rl_drop'}[LATE] }.parquet")[S.NB]
 ext = (f.period == "EXT").to_numpy()
 new = MM.neighbour_imports(nbrl.reindex(f.index).to_numpy())
 nb = f.nb.to_numpy().copy()
-nb[ext] = new[ext]
+if LATE == "none":
+    nb[ext] = new[ext]
+else:
+    # the rebuilt series start 2025-10-01: use them wherever they exist (late series lagged or dropped), else the frame
+    ok = np.isfinite(new)
+    nb[ok] = new[ok]
+print("late series:", LATE, "; rebuilt series used on", {p: float(np.isfinite(new[(f.period == p).to_numpy()]).mean().round(2)) for p in ("FIT", "HELD", "EXT")})
 f["nb"] = nb
 print("neighbour term (GW): coverage", {p: float(np.isfinite(f.nb[f.period == p]).mean().round(3)) for p in ("FIT", "HELD", "EXT")},
       "mean/sd by period", {p: (round(float(f.nb[f.period == p].mean()), 2), round(float(f.nb[f.period == p].std()), 2)) for p in ("FIT", "HELD", "EXT")})
