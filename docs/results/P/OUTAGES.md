@@ -8,7 +8,10 @@ before-gate outage notices supply that reason? And, separately, does an outage t
 the outage term changes the tight-regime forecast by less than 1% on the triggered FIT days. On the tight FIT days
 there were fewer outages than in the week before, not more. HELD and EXT were not scored for this.
 
-**Answer, outage term in general:** see "Gate-time step" below (in progress).
+**Answer, outage term in general: no.** With the version of each notice in force at the gate, an outage term adds
+nothing beyond a fixed change of the curve's shape: −0.003 [−0.012, +0.005] ct/kWh on FIT. That fails the criterion
+fixed in advance, so HELD and EXT were not scored. The gain seen with the latest revisions (−0.022) came from
+information published after the gate.
 
 Scripts: `lab/market/outage_fetch.py` (ENTSO-E A80), `outage_build.py` (series), `outage_screen.py` (FIT screen).
 Data are in scratch only; ENTSO-E per-unit data and per-period figures stay there, this note gives aggregates.
@@ -97,13 +100,51 @@ comes from recall at the cost of precision (0.42, against 0.65).
 - **The gate fixed before the controls** was: fetch the version histories only if the always-on term beats the
   shape-only control on FIT with an interval excluding zero. It does with `latestx`, so the gate-time step follows.
 
-## Gate-time step (in progress)
+## Gate-time step
 
 - **Histories:** 5,917 documents were revised after the gate of a day they cover. The 1,002 that hold 90% of their
-  MW-hours are fetched by mRID, with a 360-day window around each, because the API limits the window to a year.
-  The other 10% count only when their latest version precedes the gate.
-- **Criterion, fixed before the gate-time series exists:**
+  MW-hours were fetched by mRID, with a 360-day window around each, because the API limits the window to a year.
+  Four transient errors were retried. The other 10% count only when their latest version precedes the gate.
+- **Series *gate*:** each document in the version in force at 09:00 UTC on D−1. With the 10 non-market units removed
+  (*gatex*) it averages 6.5 GW on FIT, against 10.8 GW for `latestx`.
+  - Against PIVOTAL's reconstruction for autumn 2026: correlation 0.96, week-on-week change 0.93, mean 6.1 GW against
+    7.2.
+  - Against `latestx` over the whole frame: correlation 0.89, week-on-week change only 0.79. The two differ most
+    outside the autumn 2026 window that served as the check.
+- **Criterion, fixed before the gate-time series existed:**
   - FIT: the always-on term with the gate series must beat the shape-only control with an interval excluding zero;
-  - then HELD and EXT are scored once against the control. The term is a candidate only if HELD improves with an
-    interval excluding zero, EXT is not worse, and EXT without 2026-12-03 is not worse.
-  - Shape and timing are reported separately on HELD as on FIT.
+  - only then are HELD and EXT scored, once.
+
+**FIT results with *gatex*** (MAE in ct/kWh; 39 triggered days | all FIT days):
+
+| | triggered days | all FIT |
+|---|---|---|
+| control | 3.519 | 1.598 |
+| regime k = 1 | 3.318 | −0.012 [−0.030, +0.005] |
+| regime k = 1 + outages in regime | 3.290 | −0.014 [−0.034, +0.006] |
+| control + outages always | 3.510 | −0.021 [−0.035, −0.008] |
+| shape only (availability at FIT mean) | 3.554 | −0.018 [−0.031, −0.005] |
+| placebo (U four weeks earlier) | 3.582 | −0.017 [−0.030, −0.004] |
+| **outages always vs shape only** | | **−0.003 [−0.012, +0.005]** |
+| outages always vs placebo | | −0.004 [−0.014, +0.005] |
+
+Trigger F1 with I + U: 0.440, against 0.435 without outages.
+
+Level error on the 9 tight FIT days: +6.4 (5.2) + 5.4 (1.8)·Δnb − 7.2 (2.6)·ΔU, with a mean ΔU of −0.4 GW. On the 627
+other FIT days the slope on ΔU is −0.19 (0.12).
+
+## Decision
+
+- **The outage term fails its criterion.** What is known at the gate does not improve the forecast beyond the
+  curve's shape, so HELD and EXT were not scored. The always-on term, the in-regime term and the trigger with outages
+  are all dropped. This agrees with `PIVOTAL.md`, which found no gain from gate-known availability in the trees.
+- **The gain with later knowledge was leakage.** About half of `latestx`'s timing gain came from notices revised or
+  first published after the gate. Their effect is realised forced outages, which the forecast cannot see.
+- **The shape effect is a separate finding.** Fuel blocks scaled by their average availability (−0.018 [−0.031,
+  −0.005] on FIT) are a recalibration of the curves, not outage information. If pursued, it belongs with the curve
+  fits (`RECAL_CURVES.md`) and needs its own pre-registered test on HELD. It has not been scored there.
+- **Tight regime:** outages do not explain the days the regime missed. Plant was not more unavailable on them. With
+  gate-time data, the slope on ΔU on the 9 tight FIT days is even negative (−7.2, SE 2.6): fewer notified outages
+  went with a larger shortfall. That fits plant returning from maintenance ahead of an expected tight period, so
+  notified availability follows the expected price. It is 9 days and post hoc, so this is a possibility, not a
+  finding.

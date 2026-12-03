@@ -130,5 +130,5 @@ The regime passes its criterion in the core-forecast setting. Before any live sh
    fetch has no ENTSO-E key today, so the live route would need one.
 3. **Tight-regime strength:** done, fails (`TIGHT_REGIME_K.md`); k = 1 stays. Was: test a larger neighbour multiplier, with the
    multiplier fixed on FIT and labelled small-sample.
-4. **Outages.** Build available capacity as of each gate from the A77/A80 notices and add it to the index, to make it
+4. **Outages:** done, fails (`OUTAGES.md`): gate-known outages add nothing to the index or the regime. Was: build available capacity as of each gate from the A77/A80 notices and add it to the index, to make it
    the agenda's headroom H.
