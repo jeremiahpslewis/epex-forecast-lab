@@ -212,7 +212,7 @@ def main():
         s.update(outcome=a.outcome, thin=a.thin, hours=len(f), secs=round(time.time() - t0))
         json.dump(s, open(f"{OUT}/fit_{a.outcome}_thin{a.thin}{'_' + a.start if a.start else ''}.json", "w"), indent=1)
         for k, v in s.items():
-            print(k, v if not isinstance(v, list) else [tuple(round(x, 3) for x in t) for t in v])
+            print(k, [tuple(round(x, 3) for x in t) if isinstance(t, tuple) else t for t in v] if isinstance(v, list) else v)
     print(f"{time.time() - t0:.0f}s")
 
 
