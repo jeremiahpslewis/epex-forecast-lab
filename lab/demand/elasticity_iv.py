@@ -14,7 +14,7 @@ Controls w (both equations): TSO load forecast and its square, L, hour-of-day, w
 
 Model (simultaneous equations in triangular / control-function form; a joint multivariate-t version with an LKJ
 prior was too slow for NUTS at this size):
-  x = z Pi + w Gx + a_day,x + v                       v_j ~ Student-t
+  x = z Pi + w Gx + a_day,x + v                       v_j ~ Normal
   y = beta . x + delta . v + w gy + a_day,y + u       u ~ Student-t
 Priors (covariates standardised): beta, delta ~ N(0, 2) GW per 100 EUR/MWh; Pi, G, g ~ N(0, 2); s ~ HalfNormal(2) (x, y
 in their units); day effects non-centred, sd ~ HalfNormal(2); nu ~ Gamma(2, 0.1).
@@ -88,7 +88,7 @@ def design(f):
 def model(Z, W, X, day, nday, y=None):
     """Triangular (control-function) form of the simultaneous equations: p(x, y) = p(x | z, w) p(y | x, v, w), where
     v = x - E[x | z, w] is the first-stage error. Under joint normal errors this is the same model as the joint one;
-    the coefficient delta on v carries the endogeneity (delta = Sigma_uv Sigma_vv^-1). Errors Student-t per equation."""
+    the coefficient delta on v carries the endogeneity (delta = Sigma_uv Sigma_vv^-1). Errors: normal in the first stage, Student-t in the outcome equation."""
     import numpyro
     import numpyro.distributions as dist
     kz, kw = Z.shape[1], W.shape[1]
@@ -105,8 +105,11 @@ def model(Z, W, X, day, nday, y=None):
     s = numpyro.sample("s", dist.HalfNormal(2).expand([3]))
     nu = numpyro.sample("nu", dist.Gamma(2, 0.1).expand([3]))
     mx = c[1:] + Z @ Pi + W @ Gx + a[day, 1:]
+    # first stage with normal errors: the IV moment conditions are least-squares ones, and a Student-t first stage
+    # treats the 55 hours above the knee as outliers of x2, so that its v is x2 itself and beta2 is not identified
+    # (second recovery run: beta (-0.12, -0.43) for true (-0.8, -2.5)). nu[1:] is left unused.
     for j in range(2):
-        numpyro.sample(f"x{j}", dist.StudentT(nu[1 + j] + 2.0, mx[:, j], s[1 + j]), obs=X[:, j])
+        numpyro.sample(f"x{j}", dist.Normal(mx[:, j], s[1 + j]), obs=X[:, j])
     v = X - (c[1:] + Z @ Pi + W @ Gx)      # first-stage error without the x day effect (the y day effect absorbs day-level terms)
     my = c[0] + (X * beta).sum(-1) + (v * delta).sum(-1) + W @ gy + a[day, 0]
     numpyro.sample("y", dist.StudentT(nu[0] + 2.0, my, s[0]), obs=y)
@@ -200,7 +203,7 @@ def main():
         print("OLS on simulated:", np.round(ols(y, X, W), 3), "true", true)
         mc = run_mcmc(Z, W, X, day, y, a.draws, a.warmup, a.chains)
         s = summary(mc)
-        print("posterior beta (mean, 5%, 95%, rhat, ess):", [tuple(round(v, 3) for v in t) for t in s["beta"]])
+        print("posterior beta (mean, 5%, 95%, r_hat, n_eff):", [tuple(round(v, 3) for v in t) for t in s["beta"]])
     else:
         y = f[a.outcome].to_numpy(float)
         print("OLS (biased):", np.round(ols(y, X, W), 3))
