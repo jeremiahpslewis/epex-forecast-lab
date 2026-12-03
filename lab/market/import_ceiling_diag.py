@@ -72,6 +72,8 @@ for name, sel in (("ordinary", ~f.tight), ("tight (p > 2L)", f.tight), ("2026-12
     print(f"  utilisation mean {s.u.mean():.2f}, 90% {s.u.quantile(0.9):.2f}, share > 0.8 {(s.u > 0.8).mean():.3f}, > 0.9 {(s.u > 0.9).mean():.3f}")
     print(f"  DE equal to all of NL, AT, BE, FR: {s.conv_all_core.mean():.2f}; mean number equal {s.conv_n_core.mean():.2f} of 4; DE = DK1 {conv.loc[s.index, 'DK1'].mean():.2f}")
     print(f"  mean |DE - NL| {(s.DE - s.NL).abs().mean():.1f}, |DE - AT| {(s.DE - s.AT).abs().mean():.1f}, |DE - FR| {(s.DE - s.FR).abs().mean():.1f} EUR/MWh")
+    print("  mean DE - zone (EUR/MWh): " + ", ".join(f"{z} {(s.DE - s[z]).mean():+.1f}" for z in core + ["DK1"])
+          + f"; DE highest of the six {(s.DE >= s[core + ['DK1']].max(axis=1) - 0.1).mean():.2f}")
     if s.active.notna().any():
         print(f"  active CNEs per hour (bulk days, {int(s.active.notna().sum())} h): mean {s.active.mean():.1f}")
 # break check: hub columns
