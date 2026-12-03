@@ -3,14 +3,14 @@ Extension frame for scarcity_bt.py: 2026-11-09 .. 2026-12-03 local, German colum
 replayed. Neighbours' residual loads are not in it: they are set to the means marketmodel standardises with (nb = 0),
 so the ceiling of the tapered import block is its constant there. Inputs (all in scratch, none in the repository):
   $LAB_SP/live/score/prices_v3_DE_LU.json.gz, generation_v1_DE_LU.json.gz (TSO day-ahead load, wind, solar),
-  $LAB_SP/live/2026-12-03/stores/gasprices_the_v1_DE_LU.json.gz, $LAB_SP/spike/cbet*.json (Energy-Charts net exchange).
+  $LAB_SP/live/2026-12-03/stores/gasprices_the_v1_DE_LU.json.gz, $LAB_SP/spike/cbet*.json (Energy-Charts net exchange),
+  $LAB_SP/spike/pp*.json (Energy-Charts output by type, for gas plant output).
 """
 import glob
 import json
 import os
 import sys
 
-import numpy as np
 import pandas as pd
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -38,7 +38,13 @@ def main():
         xs += [pd.Series(c["data"], index=ci, dtype=float) for c in d["countries"] if c["name"] == "sum"]
     x = pd.concat(xs).sort_index()
     out["x_sum"] = x[~x.index.duplicated(keep="last")].reindex(idx).to_numpy()
-    out["g_de_gas"] = np.nan
+    gg = []
+    for fn in sorted(glob.glob(f"{SP}/spike/pp*.json")):
+        d = json.load(open(fn))
+        ci = pd.to_datetime(d["unix_seconds"], unit="s", utc=True)
+        gg += [pd.Series(c["data"], index=ci, dtype=float) / 1000 for c in d["production_types"] if c["name"] == "Fossil gas"]
+    gg = pd.concat(gg).sort_index()
+    out["g_de_gas"] = gg[~gg.index.duplicated(keep="last")].reindex(idx).to_numpy()
     for z, m in zip(["rl_fr", "rl_nl", "rl_be", "rl_at", "rl_pl", "rl_cz", "rl_ch", "rl_dk"], MM.NEIGHBOUR_MEAN):
         out[z] = m
     os.makedirs(f"{SP}/scarcity", exist_ok=True)

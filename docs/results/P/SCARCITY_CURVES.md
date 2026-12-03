@@ -10,9 +10,12 @@ changes at the top of its curves were proposed:
 Do they help the forecast?
 
 **Answer: no, not in this form.** No variant beats the current curves on the held-out year. Round 2's variant
-(below) gets the tight hours a little better but every other day worse. The backtest points to a different problem
-first: the curves have drifted out of calibration as the gas price rose through 2026. This is described below the
-results.
+(below) gets the tight hours a little better but every other day worse.
+
+> **Correction (2026-12-03, after `RECAL_CURVES.md`).** The section on drift below names the drift of the supply shift
+> as the real problem. The recalibration backtest and its ablation show that a constant drift is absorbed by the 7-day
+> level and changes no forecast. The binding constraint is the trade-off between the slope of the curves and the
+> level error. The drift section is kept as written.
 
 Scripts: `lab/market/scarcity_bt.py` (protocol in its docstring; runs in about 20 s) and `lab/market/scarcity_ext.py`
 (the frame for 2026-11-09..12-03). Data are in scratch only.
