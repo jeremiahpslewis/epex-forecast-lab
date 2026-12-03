@@ -83,11 +83,38 @@ R-hat ≤ 1.02 and effective sample sizes ≥ 180 in all fits.
   price of the hour. This is the storage block of agenda section 2a. The test proposed there (pumping against the
   next day's expected peak, conditional on the hour's price) comes next.
 
+## Storage test: does night pumping follow the day's peak? (`lab/demand/storage_spread.py`)
+
+The auction clears all hours of a delivery day together, so night pump bids already know that day's peak.
+
+- **Sample:** night hours 00:00–06:00 local, 3,299 hours on 550 days.
+- **Regression:** 2SLS of pumped-storage consumption on two prices:
+  - the hour's own price;
+  - the same day's peak price (maximum over 07:00–21:00).
+- **Instruments:** the hour's wind forecast and its square; the day's maximum forecast residual load over 07–21 and
+  its mean wind.
+- **Controls:** TSO load forecast, L, hour, weekend, month. Standard errors are clustered by day.
+- **First-stage F:** 2,164 for the own price and 590 for the peak.
+
+| | own price | day's peak |
+|---|---|---|
+| 2SLS (GW per 100 EUR/MWh) | −3.11 (0.24) | **+0.83 (0.13)** |
+| OLS | −1.99 | +0.29 |
+
+German pumps buy more at night when the day's peak is expected to be high, at a given night price. That is the
+mechanism behind the high, flat night of 2026-12-04.
+- **Size of the effect:** about +0.8 GW of night pumping per 100 EUR/MWh of peak. Mean night pumping is 1.44 GW,
+  mean night price 107 and mean peak 186 EUR/MWh.
+- **What it leaves out:** the larger part of the effect probably sits abroad, in the Alpine and Nordic reservoirs. The
+  German pumping series does not see it, and neither do batteries.
+- **For the model:** a storage block with demand of the form −3.1·p_h + 0.8·p_peak (GW per 100 EUR/MWh) is a starting
+  point. The neighbours' share would come in through the import block.
+
 ## Next
 
 1. A prior for the demand block of the joint model: β1 ~ N(−1.25, 0.15²) GW per 100 EUR/MWh at night. Day hours
    need an instrument set without solar, or a load measure that includes rooftop PV.
 2. Scarcity range: a literature prior, stated as such. The data identify nothing above the knee.
-3. Storage block: pumping (and later batteries) as a function of the hour's price relative to the expected price
-   over the next one to two days.
+3. Storage block: done for German pumping at night (above); next, all hours with the day's off-peak and peak prices,
+   and the neighbours' reservoirs through the import block.
 4. Exports: model them in the import block, not here.
