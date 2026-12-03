@@ -107,7 +107,7 @@ On normal days the price follows the merit-order arithmetic closely; on the tigh
 inputs tested so far (neighbours' residual loads, import ceilings, heat-bound CHP, outages) explain only part of the
 miss (`docs/results/P/`).
 
-**Meta-overfitting is already visible.** One day, 2026-12-03, prompted twelve trials on the market route in a single day,
+**Meta-overfitting is already visible.** A single day, 2026-12-03, prompted twelve trials on the market route,
 and most of them rescored HELD (`docs/TRIALS.md`, P series). Each test was pre-registered, but HELD is now exploratory.
 A meta-step that reacts to single days would do the same thing faster and without the log. The guard is the one used
 here: rolling windows, fixed criteria before scoring, a complete trials log, and the forward test as the only judge.
