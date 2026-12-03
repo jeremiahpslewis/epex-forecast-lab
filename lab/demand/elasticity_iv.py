@@ -107,7 +107,7 @@ def model(Z, W, X, day, nday, y=None):
     mx = c[1:] + Z @ Pi + W @ Gx + a[day, 1:]
     for j in range(2):
         numpyro.sample(f"x{j}", dist.StudentT(nu[1 + j] + 2.0, mx[:, j], s[1 + j]), obs=X[:, j])
-    v = X - mx
+    v = X - (c[1:] + Z @ Pi + W @ Gx)      # full first-stage error, day effect included (else day-level endogeneity leaks into beta)
     my = c[0] + (X * beta).sum(-1) + (v * delta).sum(-1) + W @ gy + a[day, 0]
     numpyro.sample("y", dist.StudentT(nu[0] + 2.0, my, s[0]), obs=y)
 
@@ -130,10 +130,10 @@ def summary(mc, names=("beta", "delta", "nu", "s", "sd_day")):
     for n in names:
         v = np.asarray(sm[n])
         flat = v.reshape(v.shape[0] * v.shape[1], -1)
-        rh = np.atleast_1d(D.split_gelman_rubin(v))
-        ess = np.atleast_1d(D.effective_sample_size(v))
+        vv = v.reshape(v.shape[0], v.shape[1], -1)
         out[n] = [(float(flat[:, i].mean()), float(np.quantile(flat[:, i], 0.05)), float(np.quantile(flat[:, i], 0.95)),
-                   float(rh.ravel()[i]), float(ess.ravel()[i])) for i in range(flat.shape[1])]
+                   float(D.split_gelman_rubin(vv[:, :, i])), float(D.effective_sample_size(vv[:, :, i])))
+                  for i in range(flat.shape[1])]
     dl = np.asarray(sm["delta"]).reshape(-1, 2)
     out["delta (endogeneity)"] = [round(float(dl[:, i].mean()), 3) for i in range(2)]
     b = np.asarray(sm["beta"]).reshape(-1, 2)
@@ -186,7 +186,10 @@ def main():
     if a.cmd == "recover":
         rng = np.random.default_rng(1)
         true = np.array([-0.8, -2.5])
-        u = rng.standard_t(5, len(f)) * 0.8 + 0.6 * (X[:, 0] - X[:, 0].mean()) / X[:, 0].std()   # endogenous error
+        # endogeneity: the outcome error is correlated with the first-stage error v of price (not with price itself)
+        Wc = np.column_stack([np.ones(len(W)), W, Z])
+        v1 = X[:, 0] - Wc @ np.linalg.lstsq(Wc, X[:, 0], rcond=None)[0]
+        u = rng.standard_t(5, len(f)) * 0.8 + 0.6 * v1 / v1.std()
         y = X @ true + W[:, 0] * 0.3 + u
         print("OLS on simulated:", np.round(ols(y, X, W), 3), "true", true)
         mc = run_mcmc(Z, W, X, day, y, a.draws, a.warmup, a.chains)

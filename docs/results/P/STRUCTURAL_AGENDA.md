@@ -67,6 +67,19 @@ region and by the neighbours being short at the same time. Both are measurable b
 On 2026-12-03 the region was tight together (NL, AT, DK1 around 55 ct/kWh). A bounded import block, with the bound
 from these data instead of a fitted constant, is what failed in `SCARCITY_CURVES.md` for lack of these inputs.
 
+## 2a. Storage and the link between hours
+
+2026-12-04 cleared at about 28 ct/kWh through the night in DE, NL, AT, DK1 and BE, with a flatter day than 12-03
+(standard deviation over quarter hours 17.7 against 26.2). Pumped storage, batteries and the Alpine and Nordic
+reservoirs value their energy at the expected peak price of the next one or two days. When those peaks are expected
+to be high, they charge or hold back at night and release into the peak. Thermal plant kept on through the night for
+the next day's peak works the same way. Night prices rise and peaks are shaved.
+
+A static curve per quarter hour cannot produce this. A storage block should bid with an opportunity cost equal to an
+expected peak price over a horizon of one to two days. Its capacity is known (installed pumping and turbine power), its
+state of charge is not. Pumping consumption is measured (section 1) and gives a first test: does pumping at night fall
+when the forecast peak of the next day is high, conditional on the night price?
+
 ## 3. The tight regime: headroom and the price at the margin
 
 With demand and supply built this way, every quarter hour has a **headroom**:
