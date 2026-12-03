@@ -11,9 +11,11 @@ Outage term: each fuel block of the curves is scaled by 1 - U_f / CAPACITY_f in 
 clearing (so with the 7-day-mean level only week-on-week changes of U act).
 Screen numbers:
   1. trigger: best F1 for price > 2 L over FIT quantiles with I_U = D - nb + U, against I = D - nb (0.435);
-  2. FIT MAE on the 39 days with a triggered quarter hour (I >= tau, unchanged): control, regime k = 1, control with
-     the outage term always, regime k = 1 with the outage term inside the regime; and over all FIT days for the
-     always-on variant;
+  2. FIT MAE on the 39 days with a triggered quarter hour (I >= tau, unchanged) and on all FIT days: control, regime
+     k = 1, regime k = 1 with the outage term (term over the whole frame, taken where triggered, as the neighbour
+     regime), control with the outage term always; controls: availability fixed at its FIT mean per fuel (shape only)
+     and U shifted four weeks (placebo). Gate for the version-history fetch, fixed before the controls ran: the
+     always-on term must beat the shape-only control with a FIT interval excluding zero;
   3. level-error regression on the 9 FIT trigger-on days: err = a + b dnb (+ c dU); does the intercept shrink?
 usage: LAB_SP=... venv/bin/python lab/market/outage_screen.py [file|latest|pregate]
   file = the earlier hourly file; latest / pregate = outage_build.py's upper and lower bound (see there)
@@ -99,12 +101,16 @@ def main():
 
     one = {k: np.ones(len(f)) for k in FUELS}
     av = {k: np.clip(1 - U[k] / MM.CAPACITY[k], 0.05, 1) for k in FUELS}
-    on = f.on.to_numpy()
-    av_in = {k: np.where(on, av[k], 1.0) for k in FUELS}
-    preds = {"control": forecast(f, Avail(0), one),
-             "regime k=1": forecast(f, Avail(0), one).where(~f.on, forecast(f, Avail(1), one)),
+    fitm = (f.period == "FIT").to_numpy()
+    shape = {k: np.full(len(f), av[k][fitm].mean()) for k in FUELS}                 # availability at its FIT mean
+    plac = {k: np.roll(av[k], 4 * 7 * 96) for k in FUELS}                           # U four weeks earlier
+    ctl = forecast(f, Avail(0), one)
+    preds = {"control": ctl,
+             "regime k=1": ctl.where(~f.on, forecast(f, Avail(1), one)),
+             "regime k=1 + outages in regime": ctl.where(~f.on, forecast(f, Avail(1), av)),
              "control + outages always": forecast(f, Avail(0), av),
-             "regime k=1 + outages in regime": forecast(f, Avail(0), one).where(~f.on, forecast(f, Avail(1), av_in))}
+             "  shape only (FIT-mean avail.)": forecast(f, Avail(0), shape),
+             "  placebo (U 4 weeks earlier)": forecast(f, Avail(0), plac)}
     chk = (preds["control"] - S.forecast(f, S.Curve()))[f.period == "FIT"].abs().max()
     print(f"   (check: rebuilt control vs scarcity_bt control, max abs diff {chk:.2e} EUR/MWh)")
     per = f.groupby("date").period.first()
@@ -116,6 +122,8 @@ def main():
     for n in dm.columns:
         ci = "" if n == "control" else " vs control %+.3f [%+.3f, %+.3f]" % S.block_ci(dm[n] - dm["control"])
         print(f"   {n:32s} {dm.loc[dm.index.isin(days), n].mean():.3f} | {dm[n].mean():.3f}{ci}")
+    for ref in ("  shape only (FIT-mean avail.)", "  placebo (U 4 weeks earlier)"):
+        print(f"   timing: outages always vs {ref.strip()}: %+.3f [%+.3f, %+.3f]" % S.block_ci(dm["control + outages always"] - dm[ref]))
 
     curve = S.Curve()
     sh = pd.Series(curve.shift(f.D, f.p, f.L, f.nb), index=f.index)

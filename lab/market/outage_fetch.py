@@ -6,7 +6,8 @@ rerun. The key is read from $LAB_SP/entsoe/key and never printed or logged. Raw 
       2024-02-12..2026-12-14, paged with offset (200 documents per answer). The bulk answer holds the latest version
       of each document only.
   A68 (installed capacity per production type, 14.1.A), DE_LU, 2026.
-  MODE=hist: all versions of each document listed in $LAB_SP/outages/hist_todo.json (mRID query).
+  MODE=hist: all versions of each document listed in $LAB_SP/outages/hist_todo.json (mRID query; window of 360
+      days around the document, the API's limit being one year).
 usage: LAB_SP=... python lab/market/outage_fetch.py [MAXREQ]   (MODE=hist for the version history)
 """
 import io, os, sys, time, zipfile, re, json
@@ -72,10 +73,18 @@ if mode == "chunks":
     with ThreadPoolExecutor(4) as ex:
         list(ex.map(chunk, zip(edges[:-1], edges[1:])))
 elif mode == "hist":
-    from concurrent.futures import ThreadPoolExecutor   # the API answers mRID queries slowly (~10 s); 6 in parallel
-    todo = [m for m in json.load(open(f"{OUT}/hist_todo.json")) if not os.path.exists(f"{RAW}/hist_{m}.bin")][:MAXREQ]
-    one = lambda m: (m, ndocs(get(f"hist_{m}.bin", {"documentType": "A80", "BiddingZone_Domain": DE, "mRID": m,
-                                                     "periodStart": "202301010000", "periodEnd": "202712310000"})))
-    with ThreadPoolExecutor(6) as ex:
+    from concurrent.futures import ThreadPoolExecutor   # the API answers mRID queries slowly (10 s to minutes); 12 in parallel
+    # hist_todo.json: {mRID: first outage start (ISO)}. The API limits the query window to one year, so the window
+    # is set around each document: 30 days before its first start to 330 days after.
+    todo = json.load(open(f"{OUT}/hist_todo.json"))
+    todo = [(m, t) for m, t in todo.items() if not os.path.exists(f"{RAW}/hist_{m}.bin")][:MAXREQ]
+
+    def one(mt):
+        m, t = mt
+        a = pd.Timestamp(t).tz_convert("UTC") - pd.Timedelta(days=30)
+        b = a + pd.Timedelta(days=360)
+        return m, ndocs(get(f"hist_{m}.bin", {"documentType": "A80", "BiddingZone_Domain": DE, "mRID": m,
+                                               "periodStart": f"{a:%Y%m%d%H%M}", "periodEnd": f"{b:%Y%m%d%H%M}"}))
+    with ThreadPoolExecutor(12) as ex:
         for m, n in ex.map(one, todo): print(m, n, flush=True)
 print("done", nreq, "requests", flush=True)

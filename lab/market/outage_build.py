@@ -10,6 +10,14 @@ Two series per fuel (lignite B02, hard coal B05, gas B04), GW, on the quarter ho
   * pregate: only documents whose latest version was created before the gate of the quarter hour's day. Those
     versions were in force at the gate, so there is no leakage; documents revised after the gate are dropped, so this
     is a lower bound. Gate = 09:00 UTC on D-1, about the time the live forecast runs (before the 12:00 Berlin gate).
+  * gate: each document in the version in force at the gate (the latest version created before it; a cancelled
+    version removes it), using the version histories fetched with MODE=hist for the documents covering 90% of the
+    MW-hours of those revised after a gate they cover (outage_fetch.py). The other revised documents count only when
+    their latest version precedes the gate, as in pregate. This is the series a live forecast could have used.
+Variants *_latestx / *_pregatex exclude units outside the market fleet (fixed before the controls in OUTAGES.md were
+run): units fully out (>= 90% of nominal) in more than 60% of the frame's quarter hours, units PIVOTAL.md found
+non-operating in the SMARD list, and the four network-reserve hard-coal plants it names (Bergkamen, Bexbach, Weiher,
+Herne 4). The list is written to $LAB_SP/outages/excluded.csv (scratch).
 Per unit and quarter hour the unavailable MW is the largest (nominal - available) over the documents in force, so
 overlapping messages are not double counted. No fleet list: capacity is the A80 nominal.
 usage: LAB_SP=... venv/bin/python lab/market/outage_build.py   (writes $LAB_SP/outages/a80.parquet, unavail_qh.parquet)
@@ -81,7 +89,30 @@ def parse_all():
     return A
 
 
-def build(A, idx):
+RESERVE = ("BERGKAMEN", "BEXBACH", "WEIHER", "HERNE")
+
+
+def excluded(A, idx):
+    """unit EICs outside the market fleet (see docstring)"""
+    last = A.groupby("mrid").rev.transform("max")
+    B = A[(A.rev == last) & (A.status != "A09")]
+    out = set()
+    for unit, g in B.groupby("unit_eic"):
+        x = np.zeros(len(idx))
+        for s, e, lost in zip(g.start, g.end, (g.nominal - g.avail).clip(lower=0)):
+            i, j = idx.searchsorted(s), idx.searchsorted(e)
+            x[i:j] = np.maximum(x[i:j], lost)
+        if (x >= 0.9 * g.nominal.max()).mean() > 0.6:
+            out.add(unit)
+    um = f"{SP}/team/I/pivotal/unit_match.csv"
+    if os.path.exists(um):
+        M = pd.read_csv(um)
+        out |= set(M[M.match == "non-operating in SMARD"].unit_eic)
+        out |= set(M[M.unit.str.upper().str.contains("|".join(RESERVE)) | M.plant.str.upper().str.contains("|".join(RESERVE))].unit_eic)
+    return out
+
+
+def build(A, idx, tag=""):
     last = A.groupby("mrid").rev.transform("max")
     A = A[(A.rev == last) & (A.status != "A09")].copy()
     A["lost"] = (A.nominal - A.avail).clip(lower=0)
@@ -103,7 +134,34 @@ def build(A, idx):
             for k in tot:
                 tot[k] += np.minimum(u[k], cap)
         for k in tot:
-            out[f"{fuel}_{k}"] = tot[k] / 1000.0
+            out[f"{fuel}_{k}{tag}"] = tot[k] / 1000.0
+    return pd.DataFrame(out, index=idx)
+
+
+def build_gate(A, idx, tag=""):
+    """version in force at the gate: version v of a document counts for a gate g with created_v < g <= created_next"""
+    A = A.copy()
+    A["lost"] = (A.nominal - A.avail).clip(lower=0)
+    vc = A.groupby(["mrid", "rev"]).created.max().reset_index().sort_values(["mrid", "rev"])
+    vc["nxt"] = vc.groupby("mrid").created.shift(-1).fillna(pd.Timestamp("2100-01-01", tz="UTC"))
+    vc["nxt"] = vc.groupby("mrid").nxt.transform(lambda x: x[::-1].cummin()[::-1])   # equal or out-of-order stamps
+    A = A.merge(vc[["mrid", "rev", "nxt"]], on=["mrid", "rev"])
+    A = A[A.status != "A09"]
+    loc = idx.tz_convert("Europe/Berlin").tz_localize(None).normalize()
+    gate = (pd.DatetimeIndex(loc) - pd.Timedelta(days=1) + pd.Timedelta(hours=9)).tz_localize("UTC")
+    out = {}
+    for fuel in PSR.values():
+        tot = np.zeros(len(idx))
+        for unit, g in A[A.psr.map(PSR) == fuel].groupby("unit_eic"):
+            u = np.zeros(len(idx))
+            for s, e, lost, c, n in zip(g.start, g.end, g.lost, g.created, g.nxt):
+                i, j = idx.searchsorted(s), idx.searchsorted(e)
+                if j <= i or not np.isfinite(lost):
+                    continue
+                m = (gate[i:j] > c) & (gate[i:j] <= n)
+                u[i:j] = np.where(m, np.maximum(u[i:j], lost), u[i:j])
+            tot += np.minimum(u, g.nominal.max())
+        out[f"{fuel}_gate{tag}"] = tot / 1000.0
     return pd.DataFrame(out, index=idx)
 
 
@@ -112,7 +170,11 @@ if __name__ == "__main__":
     import scarcity_bt as S
     A = parse_all()
     f = S.load()
-    U = build(A, f.index)
+    ex = excluded(A, f.index)
+    pd.DataFrame({"unit_eic": sorted(ex)}).to_csv(f"{OUT}/excluded.csv", index=False)
+    print(len(ex), "units excluded in the x variants")
+    U = pd.concat([build(A, f.index), build(A[~A.unit_eic.isin(ex)], f.index, "x"),
+                   build_gate(A, f.index), build_gate(A[~A.unit_eic.isin(ex)], f.index, "x")], axis=1)
     U.to_parquet(f"{OUT}/unavail_qh.parquet")
     m = U.groupby(f.period).mean()
     print(m.round(2).to_string())
