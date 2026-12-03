@@ -43,13 +43,13 @@ MAE on the 39 triggered FIT days (control 3.519):
 - **The +5 slope does not support a pure multiplier.** On the 9 FIT trigger-on days the level error is
   +8.6 (SE 7.2) + 5.1 (SE 2.4)·Δnb GW. The intercept is as large as the effect and imprecise. Part of what the slope
   measured is that those days were tight for other reasons, which a multiplier on Δnb cannot represent.
-- **Sign:** in every triggered quarter hour of all three periods nb is below its past-week mean, so k always pushes
+- **Sign:** in all 917 triggered quarter hours of the three periods nb is below its past-week mean, so k always pushes
   the price up. No forecast reaches the clearing bounds; the highest HELD or EXT forecast is 73.6 ct/kWh at k = 3
   (58.7 at k = 1).
 
 ## Results (MAE in ct/kWh)
 
-| | FIT (636 d) | HELD (343 d) | EXT (24 d) | EXT without 12-03 | HELD triggered q.h. |
+| | FIT (636 d; nb as published) | HELD (343 d) | EXT (24 d) | EXT without 12-03 | HELD triggered q.h. |
 |---|---|---|---|---|---|
 | control | 1.598 | 1.824 | 4.075 | 3.425 | 3.21 |
 | regime k = 1 | −0.012 [−0.030, +0.005] | −0.000 [−0.003, +0.002] | −0.187 [−0.768, +0.394] | 3.388 | 3.14 |
@@ -65,18 +65,24 @@ MAE on the 39 triggered FIT days (control 3.519):
 
 ## Reading
 
-- **Where k helps and where it costs.** Over the 21 HELD and EXT days with a triggered quarter hour, k = 3 beats k = 1
-  on those quarter hours on 5 days. Four of them had a price far above the control, and three of those were long
-  triggers (2026-12-03, 2025-12-03, 2026-01-20; the fourth, 2026-03-04, triggered briefly). On most of the other 16
-  days the trigger fires for a few quarter hours, the control was already close, and k = 3 overshoots by several
-  ct/kWh. Brief, shallow triggers make up most of the HELD and EXT trigger-on days.
-- **What this says about the mechanism.** The large effect on tight FIT days is not a fixed multiple of the neighbour
-  term. It looks like a property of persistent, deep regional tightness, which this index flags only together with many
-  short episodes that are not scarce. A sharper signal of the depth of tightness is needed, not a larger coefficient.
-- **Hypothesis for later, formed after seeing HELD and EXT, so not testable on them:** scale the regime's strength with
-  the depth or duration of I above τ within the day. Testing it would need new out-of-sample days.
-- **The outage term (next step 4 of `HEADROOM_REGIME.md`)** is the before-gate quantity most likely to separate deep
-  tightness from brief tightness, because available capacity was low on the long episodes.
+- **Where k helps.** Over the 21 HELD and EXT days with a triggered quarter hour, k = 3 beats k = 1 on those quarter
+  hours on 5 days and loses on 16. The days it wins are those where the forecast at k = 1 was still far below the actual
+  (mean error 9.7 ct/kWh on the win days against 3.4 on the loss days). That is not known before the gate.
+- **Post-hoc splits** (formed after seeing HELD and EXT, so descriptive only):
+  - *Duration does not separate them.* Long triggers lose as well: 2025-12-05 (50 quarter hours) and 2026-11-10 (18).
+  - *Depth separates them weakly.* Days with mean I − τ above the median: 3 wins of 10. Below the median: 2 of 11.
+  - *Later days of a spell always lose.* All 4 days whose previous day also triggered got worse (mean −7.5 ct/kWh on
+    the triggered quarter hours, against −2.8 on the others). The 7-day level already contains the previous day's
+    shock, so a k-fold neighbour term counts part of it twice.
+- **What this says about the mechanism.** The large slope on 9 tight FIT days does not transfer as a multiplier on
+  Δnb. The regression's intercept is as large as its slope effect, so those days were tight for reasons the neighbour
+  term does not carry. The index cannot tell which triggered days are such days.
+- **Outages (next step 4 of `HEADROOM_REGIME.md`)** are the obvious before-gate candidate for that missing reason, and
+  the reason to test them next. This backtest does not show that available capacity was low on the winning days; that
+  was not checked.
+- **The proxy over-corrects.** It holds whole zones at their mean, where HELD and EXT hold only the late series within
+  them. The matching k lies between the two choices (2 and 3); both fail.
+- **Timestral** was not run: the multiplier already fails in the core setting, where it is a linear correction.
 
 ## Decision
 
