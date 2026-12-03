@@ -141,8 +141,8 @@ other FIT days the slope on ΔU is −0.19 (0.12).
 - **The gain with later knowledge was leakage.** About half of `latestx`'s timing gain came from notices revised or
   first published after the gate. Their effect is realised forced outages, which the forecast cannot see.
 - **The shape effect is a separate finding.** Fuel blocks scaled by their average availability (−0.018 [−0.031,
-  −0.005] on FIT) are a recalibration of the curves, not outage information. If pursued, it belongs with the curve
-  fits (`RECAL_CURVES.md`) and needs its own pre-registered test on HELD. It has not been scored there.
+  −0.005] on FIT) are a recalibration of the curves, not outage information. Tested on HELD and EXT in
+  `SHAPE_AVAIL.md`: it fails (HELD −0.006 [−0.033, +0.021], EXT worse).
 - **Tight regime:** outages do not explain the days the regime missed. Plant was not more unavailable on them. With
   gate-time data, the slope on ΔU on the 9 tight FIT days is even negative (−7.2, SE 2.6): fewer notified outages
   went with a larger shortfall. That fits plant returning from maintenance ahead of an expected tight period, so
