@@ -12,12 +12,12 @@ Excluded instruments z: TSO day-ahead wind and solar forecasts, wind^2, wind*sol
 residual load (TSO load - wind - solar) at 50 and 58 GW.
 Controls w (both equations): TSO load forecast and its square, L, hour-of-day, weekend, month; plus day random effects.
 
-Model (simultaneous equations, Rossi-Allenby-McCulloch style):
-  x = z Pi + w Gx + a_day,x + v
-  y = beta . x + w gy + a_day,y + u
-  (u, v1, v2) ~ multivariate Student-t(nu, 0, Sigma), Sigma = diag(s) LKJ(2) diag(s)
-Priors (covariates standardised): beta ~ N(0, 2) GW per 100 EUR/MWh; Pi, G, g ~ N(0, 2); s ~ HalfNormal(2) (x, y in their
-units); day effects non-centred, sd ~ HalfNormal(2); nu ~ Gamma(2, 0.1).
+Model (simultaneous equations in triangular / control-function form; a joint multivariate-t version with an LKJ
+prior was too slow for NUTS at this size):
+  x = z Pi + w Gx + a_day,x + v                       v_j ~ Student-t
+  y = beta . x + delta . v + w gy + a_day,y + u       u ~ Student-t
+Priors (covariates standardised): beta, delta ~ N(0, 2) GW per 100 EUR/MWh; Pi, G, g ~ N(0, 2); s ~ HalfNormal(2) (x, y
+in their units); day effects non-centred, sd ~ HalfNormal(2); nu ~ Gamma(2, 0.1).
 Window: 2025-06-01 .. 2026-12-02 (TSO forecasts in the store start 2025-05-24). Hours with any input missing are dropped.
 
 usage: python lab/demand/elasticity_iv.py build                    # hourly frame -> $LAB_SP/demand/frame.parquet
@@ -86,11 +86,14 @@ def design(f):
 
 
 def model(Z, W, X, day, nday, y=None):
-    import jax.numpy as jnp
+    """Triangular (control-function) form of the simultaneous equations: p(x, y) = p(x | z, w) p(y | x, v, w), where
+    v = x - E[x | z, w] is the first-stage error. Under joint normal errors this is the same model as the joint one;
+    the coefficient delta on v carries the endogeneity (delta = Sigma_uv Sigma_vv^-1). Errors Student-t per equation."""
     import numpyro
     import numpyro.distributions as dist
     kz, kw = Z.shape[1], W.shape[1]
     beta = numpyro.sample("beta", dist.Normal(0, 2).expand([2]))
+    delta = numpyro.sample("delta", dist.Normal(0, 2).expand([2]))
     Pi = numpyro.sample("Pi", dist.Normal(0, 2).expand([kz, 2]))
     Gx = numpyro.sample("Gx", dist.Normal(0, 2).expand([kw, 2]))
     gy = numpyro.sample("gy", dist.Normal(0, 2).expand([kw]))
@@ -99,15 +102,14 @@ def model(Z, W, X, day, nday, y=None):
     with numpyro.plate("days", nday):
         e = numpyro.sample("e_day", dist.Normal(0, 1).expand([3]).to_event(1))
     a = e * sd_day
-    mx = c[1:] + Z @ Pi + W @ Gx + a[day, 1:]
-    my = c[0] + (X * beta).sum(-1) + W @ gy + a[day, 0]
     s = numpyro.sample("s", dist.HalfNormal(2).expand([3]))
-    Lc = numpyro.sample("Lcorr", dist.LKJCholesky(3, 2.0))
-    nu = numpyro.sample("nu", dist.Gamma(2, 0.1))
-    scale_tril = s[:, None] * Lc
-    mu = jnp.column_stack([my, mx])
-    obs = None if y is None else jnp.column_stack([y, X])
-    numpyro.sample("obs", dist.MultivariateStudentT(nu + 2.0, mu, scale_tril), obs=obs)
+    nu = numpyro.sample("nu", dist.Gamma(2, 0.1).expand([3]))
+    mx = c[1:] + Z @ Pi + W @ Gx + a[day, 1:]
+    for j in range(2):
+        numpyro.sample(f"x{j}", dist.StudentT(nu[1 + j] + 2.0, mx[:, j], s[1 + j]), obs=X[:, j])
+    v = X - mx
+    my = c[0] + (X * beta).sum(-1) + (v * delta).sum(-1) + W @ gy + a[day, 0]
+    numpyro.sample("y", dist.StudentT(nu[0] + 2.0, my, s[0]), obs=y)
 
 
 def run_mcmc(Z, W, X, day, y, draws, warmup, chains, seed=0):
@@ -121,7 +123,7 @@ def run_mcmc(Z, W, X, day, y, draws, warmup, chains, seed=0):
     return mc
 
 
-def summary(mc, names=("beta", "nu", "s", "sd_day")):
+def summary(mc, names=("beta", "delta", "nu", "s", "sd_day")):
     import numpyro.diagnostics as D
     sm = mc.get_samples(group_by_chain=True)
     out = {}
@@ -132,9 +134,8 @@ def summary(mc, names=("beta", "nu", "s", "sd_day")):
         ess = np.atleast_1d(D.effective_sample_size(v))
         out[n] = [(float(flat[:, i].mean()), float(np.quantile(flat[:, i], 0.05)), float(np.quantile(flat[:, i], 0.95)),
                    float(rh.ravel()[i]), float(ess.ravel()[i])) for i in range(flat.shape[1])]
-    Lc = np.asarray(sm["Lcorr"]).reshape(-1, 3, 3)
-    R = Lc @ np.transpose(Lc, (0, 2, 1))
-    out["corr_u_v1"] = float(R[:, 0, 1].mean())
+    dl = np.asarray(sm["delta"]).reshape(-1, 2)
+    out["delta (endogeneity)"] = [round(float(dl[:, i].mean()), 3) for i in range(2)]
     b = np.asarray(sm["beta"]).reshape(-1, 2)
     out["P(beta1<0)"] = float((b[:, 0] < 0).mean())
     out["P(beta1+beta2<0)"] = float((b.sum(1) < 0).mean())
