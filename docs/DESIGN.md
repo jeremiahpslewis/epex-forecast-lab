@@ -1,6 +1,6 @@
 # Design: a forecast lab that improves itself under a fixed budget
 
-Status: draft, 2026-12-02. Owner: the user. This document describes what the lab is meant to become and the rules it
+Status: draft, 2026-12-02; section 1a proposed 2026-12-03. Owner: the user. This document describes what the lab is meant to become and the rules it
 runs under. The current state (what exists today) is in `docs/MIGRATION.md`, `docs/SCOREBOARD.md` and
 `docs/TRIALS.md`.
 
@@ -19,6 +19,98 @@ Three properties matter more than any single model:
    promotion rule or the stored record. Those change only through a pull request the user approves.
 3. **Many candidates run at once.** Daily errors are noisy, so a single candidate needs months to be judged. The lab gets
    its learning rate from running many shadows in parallel, not from deciding faster.
+
+## 1a. The lab as one algorithm (proposed, 2026-12-03)
+
+Status: proposed by the user on 2026-12-03, written up here; not yet in force. Sections 4–9 stand as they are until
+the owner decisions it raises (section 11) are made.
+
+**The claim.** The lab is judged as a single forecasting algorithm. Each morning a history-dependent policy A maps
+everything observed up to the gate, H_{1:t−1}, and the day's inputs x_t to the issued forecast ŷ_t for the 96 quarter
+hours of D. The members, the combination weights, a daily meta-step, the research loop and the promotion rule are all
+parts of A. Their internals may change every day; A's standing is its cumulative forward loss, measured the same way
+whatever happens inside it. This is prequential (test-then-train) evaluation: every issued day is a new out-of-sample
+test, and nothing about A is scored on a day it has already seen.
+
+**Where it sits in existing theory.**
+- *Prequential evaluation and online learning.* Fixed-rule online combiners such as Hedge (multiplicative weights)
+  carry regret guarantees against the best fixed mixture. Section 5's Dirichlet weights are a rule of that kind,
+  exponential weighting of the blend's MAE over the simplex, shrunk towards equal thirds.
+- *Language critiques as update steps.* TextGrad, DSPy and Reflexion treat a model's natural-language critique of its
+  errors as an update direction. A daily meta-step that reads the residuals and rewrites a brief or proposes a
+  bounded change is online optimisation with such steps. Unlike Hedge it carries no guarantee, which is why it has
+  to be judged forward and bounded.
+- *History-dependent policies.* However much the inside of A mutates, A is one (possibly stochastic) mapping from
+  history to forecast. It can therefore be compared fairly with static models issued on the same days.
+
+**Boundary: what belongs to A and what does not.** A is everything that produces the issued team forecast: members,
+weights, meta-step, research loop and promotion rule. The scorer, the stored record, the hashing and the frozen
+comparators are outside A. Principle 2 of section 1 is unchanged: no part of A may change how A is judged.
+
+**Two speeds of change.**
+- *Bounded levers* act on the next day's forecast without a test. This departs from the present design, in which
+  nothing reaches the issued forecast before passing section 4. It is acceptable only because A as a whole is tested
+  (below) and the levers are typed and bounded.
+- *New components* (members, input models, combination rules) still enter as shadows and pass section 4.
+
+**The meta-step's action space.** The meta-step writes a structured proposal that a deterministic validator checks
+for syntax, bounds and sanity before the forecast cycle reads it. Candidate levers:
+1. *A brief:* a short text on the current regime (tightness, neighbours, renewable uncertainty) for an LLM member,
+   if one is ever registered. No LLM member exists today.
+2. *Window weights:* shifts of the blend weights within the five windows of section 5 (00–06, 06–10, 10–16, 16–21,
+   21–24). The rate limit has to match section 5's measured noise: there, moving a weight by 0.1 takes about a month
+   of consistent evidence, and equal thirds beat about 150 learned weightings on the stored days. A limit of ±0.05 per
+   day, as first proposed, is about fifteen times faster than that and would chase noise.
+3. *Tail multipliers:* asymmetric widening of prediction intervals when scarcity or curtailment risk is high. The
+   issued files carry point forecasts only (`team_forecast_<D>.csv`: trees, Timestral, market, blend), so this lever
+   needs a quantile output first.
+
+Any change to the meta-prompt, the validator's bounds or the underlying model version makes a new A, with a record
+that starts from zero, as for components in section 3.
+
+**Top-line test.** A is compared with frozen comparators issued forward on the same days: the champion (37978d1, rl
+base), upstream and the naive forecast. The daily difference d_t = MAE_t(A) − MAE_t(champion) goes through section 4's
+confidence sequence (7-day blocks, clipping at B, always valid). Today the team forecast *is* the frozen champion, so
+from the day A starts to move, the champion must keep running as a separate frozen forecast, or the comparison is
+lost. Effects are reported shrunk, as in section 4. By section 4's power table, a 3% gain of A takes 6–8 months to
+show; the top-line test does not shorten that.
+
+**Record.** Each day's brief, the meta-step's proposal, the validator's verdict and the resulting settings are stored
+and hashed before the gate with the forecast (section 8). An LLM member or meta-step is not deterministic, so unlike a
+pipeline shadow it cannot be rerun later on the frozen snapshot. What was issued is the only record.
+
+**Knowledge cutoff.** An LLM that has seen the period being replayed knows its outcomes: prices, regime changes and
+scarcity events. Historical replays of an LLM member or meta-step before the model's training cutoff are therefore
+contaminated, and masking dates does not remove what the model knows about a recognisable episode. Such parts of A
+can be judged forward only. This strengthens principle 1 of section 1 rather than changing it.
+
+**What the market's structure means for A.**
+- *96 errors a day are not 96 observations.* Within-day errors are strongly dependent; section 5 expects 3–6
+  effectively independent errors per day. Diagnostics should be read by window and over weeks; "three days of
+  under-forecasting the evening" is well within noise by this lab's numbers.
+- *Fat tails.* MAE is already the scoring loss, and section 4 clips block means at B, so a single spike cannot move a
+  decision. The meta-step should read a robust view (MAE on ordinary quarter hours) and a tail view (pinball loss, once
+  quantiles exist) separately, while the top line stays the unadjusted MAE of the issued forecast.
+- *Day types.* Weekends and holidays shift the whole curve. Meta diagnostics compare matched day types, not the
+  previous calendar day.
+- *Price error and input error.* The daily residual-load score (`score_live.py --part rl`) separates "the weather and
+  load inputs were wrong" from "the price models mispriced correct inputs". The meta-step should always read both.
+- *What is known at the morning run.* D−1's prices (cleared on D−2) and most of D−2's realised generation and load
+  are known. Not everything is: several neighbours' wind and solar forecasts for D are published only after the gate
+  (`docs/results/P/HEADROOM_REGIME.md`, the morning timing log), and outage notices are revised after the gate.
+
+**Evidence so far for the proposed LLM member.** Its first proposed use is reading outage filings to anticipate
+scarcity. The lab tested the structured version of that signal: gate-known ENTSO-E outage notices (the version in force
+at the gate) gave −0.003 [−0.012, +0.005] ct/kWh beyond the curve's shape on FIT, and did not explain the tight days
+(`docs/results/P/OUTAGES.md`). That is one model form, not a test of reading text, but it is a weak prior for the idea.
+On normal days the price follows the merit-order arithmetic closely; on the tight days the gate-known structural
+inputs tested so far (neighbours' residual loads, import ceilings, heat-bound CHP, outages) explain only part of the
+miss (`docs/results/P/`).
+
+**Meta-overfitting is already visible.** One day, 2026-12-03, prompted twelve trials on the market route in a single day,
+and most of them rescored HELD (`docs/TRIALS.md`, P series). Each test was pre-registered, but HELD is now exploratory.
+A meta-step that reacts to single days would do the same thing faster and without the log. The guard is the one used
+here: rolling windows, fixed criteria before scoring, a complete trials log, and the forward test as the only judge.
 
 ## 2. What exists now (2026-12-02)
 
@@ -354,6 +446,13 @@ The research agent never edits `lab/harness/`, `lab/scoring/`, `lab/promotion/` 
 
 ## 11. Open decisions for the user
 
+- the proposal in section 1a (the lab judged as one algorithm A with a daily meta-step):
+  - whether bounded levers may change the issued forecast without passing section 4 first;
+  - which levers the meta-step gets and their rate limits (window weights at most section 5's speed);
+  - the frozen comparators that keep running once A moves (at least the champion, upstream and naive);
+  - whether an LLM member is registered at all, given the forward-only constraint and the weak prior from the
+    outage test;
+  - whether quantile outputs are added, which the tail lever needs;
 - the daily token allowance N_tokens and the weekly supervisor allowance;
 - whether the scoring session may store realised prices in the private data repository (currently no);
 - the cloud environment for fresh daily sessions: hosts, the setup script, and the ENTSO-E secret;

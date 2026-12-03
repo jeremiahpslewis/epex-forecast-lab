@@ -2,7 +2,7 @@
 
 A research lab for day-ahead price forecasts for Germany. It is built around the deployed EpexPredictor ensemble.
 
-- **Design (what the lab is meant to become):** [`docs/DESIGN.md`](docs/DESIGN.md).
+- **Design (what the lab is meant to become):** [`docs/DESIGN.md`](docs/DESIGN.md); section 1a (proposed) describes the lab as one algorithm judged on its forward record.
 - **Migration (what was carried over from the fork and what was left behind):** [`docs/MIGRATION.md`](docs/MIGRATION.md).
 - **Daily operation (current commands):** [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
 - **Licence and attribution:** [`LICENSE`](LICENSE) (BSD 3-Clause, Adrian Batzill and contributors, for the app) and

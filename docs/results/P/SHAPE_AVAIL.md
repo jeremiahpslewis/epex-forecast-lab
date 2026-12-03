@@ -8,8 +8,8 @@ core forecast (−0.018 [−0.031, −0.005] ct/kWh), independently of when outa
 - EXT gets worse by +0.129 [−0.006, +0.264];
 - EXT without 2026-12-03 gets worse, 3.425 → 3.574.
 
-It is the same trade-off as in `RECAL_CURVES.md`. A slightly steeper curve helps in tight hours and costs in the months
-where the level error is large.
+It is the same trade-off as in `RECAL_CURVES.md`: a slightly steeper curve helps in tight hours and amplifies level
+errors elsewhere.
 
 Script: `lab/market/shape_bt.py` (protocol in its docstring, seconds). Data are in scratch only.
 
@@ -46,10 +46,10 @@ Script: `lab/market/shape_bt.py` (protocol in its docstring, seconds). Data are 
 - **What the variant does.** Lower availability means less fossil supply per unit of price, so the curve is about 6%
   steeper at the forecast point. That is the same lever as `RECAL_CURVES.md` and `SCARCITY_CURVES.md`, in a milder
   form. It helps in tight quarter hours in every period.
-- **Why it fails.** It helps from spring to early autumn and costs in the winter months, which is where the 7-day level
-  error is large. A steeper curve turns that error into more price error. The monthly split was formed after scoring
-  and is descriptive only.
+- **Why it fails.** It helps from spring to early autumn and costs in the winter months. A steeper curve turns any
+  level error into more price error (`RECAL_CURVES.md`); whether the winter months are those with the larger level
+  errors was not checked here. The monthly split was formed after scoring and is descriptive only.
 - **What FIT showed.** The FIT gain was real on FIT but did not carry over. FIT is where the curve parameters were
   fitted, so a small reshaping that helps there is weak evidence.
 - **Decision:** dropped. The lever "steeper curve" has now failed out of sample in three forms. It should come back only
-  together with a smaller level error in winter, which is what makes it expensive.
+  together with a smaller level error, which is what makes it expensive.
