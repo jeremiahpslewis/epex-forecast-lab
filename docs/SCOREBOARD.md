@@ -80,6 +80,7 @@ Members on 2026-12-02: app 1.955 / 1.421 / 1.554; champion 1.590 / 1.464 / 1.518
 Residual load 2026-12-01 (GW MAE): champion trees 0.93, mixed 1.01; `matched` trees 1.00, mixed 1.06.
 Residual load 2026-12-02 (GW MAE): champion trees 1.49, mixed 1.50; `matched` trees 3.15, mixed 2.13 (`matched` d2 wind boosters under-forecast wind by 3.05 GW; its price blend was still the best of the three that day).
 Residual load 2026-12-03 (GW MAE against the TSO day-ahead forecasts): champion trees 1.22, mixed 1.14; `matched` trees 1.38, mixed 1.17; `matchedifs` trees 1.24, mixed 1.10 (all under-forecast by about 1 GW, mostly load: TSO load 1.5 GW above the base input).
+Residual load 2026-12-04 (GW MAE against the TSO day-ahead forecasts): champion trees 1.51, mixed 0.73; `matched` trees 0.85, mixed 0.63; `matchedifs` trees 0.98, mixed 0.65 (champion trees under-forecast by 1.2 GW).
 
 Members on 2026-11-28 (trees / Timestral / market route): app 0.803 / 1.032 / 0.833; champion 0.950 / 1.070 / 0.841;
 `matched` 0.931 / 1.127 / 0.866. Residual-load scores follow on 11-29.
