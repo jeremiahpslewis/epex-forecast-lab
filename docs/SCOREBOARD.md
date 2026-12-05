@@ -72,7 +72,8 @@ blend MAE ranged from about 0.4 to 3.2 on the stored days); the table is a runni
 | 2026-12-03 (Thu) | 26.628 | 18.338 | 18.301 | 18.523 | −0.037 | 12-02 09:26 | price spike: actual mean 55.8 ct/kWh, max 99.4 (forecasts ~37.6); `matchedifs` 18.442, upstream 26.597; fresh fetch, all weather from the Open-Meteo API; first day with `matchedifs` and upstream (9c0c17c) shadows; hashes in `E/live/2026-12-03.md` |
 | 2026-12-04 (Fri) | 18.916 | 3.757 | 4.415 | 4.407 | +0.658 | 12-03 09:26 | high, flat night (~28 ct/kWh across DE and neighbours); `matchedifs` 4.366, upstream 11.883; fresh fetch; hashes in `docs/live/2026-12-04.md` |
 | 2026-12-05 (Sat) | 8.068 | 3.752 | 3.989 | 3.870 | +0.237 | 12-04 09:26 | actual mean 27.2 ct/kWh, down from 49.1 on 12-04; trees carried the high level (champion trees 8.567, mean 35.8; market 1.385, Timestral 2.409); `matchedifs` 3.879, upstream 23.505 (mean 50.8); weather from the Open-Meteo S3 bucket (API daily limit hit); hashes in `docs/live/2026-12-05.md` |
-| **mean, 7 days** | 9.186 | 4.279 | 4.400 | 4.387 | +0.121 | | without 12-03: naive 6.279, app 1.936, champion 2.084, matched 2.031 |
+| 2026-12-06 (Sun) | 6.924 | 1.517 | 1.290 | 1.245 | −0.227 | 12-05 09:25 | trees again too high (champion trees 4.214, mean 30.1; Timestral 0.776, market 0.925); `matchedifs` 1.052, upstream 9.653 (mean 35.6); fresh fetch, all weather from the Open-Meteo API (matched grid from S3 after a 429); hashes in `docs/live/2026-12-06.md` |
+| **mean, 8 days** | 8.903 | 3.934 | 4.012 | 3.994 | +0.077 | | without 12-03: naive 6.371, app 1.876, champion 1.970, matched 1.918 |
 
 Members on 2026-11-29: app 1.013 / 1.000 / 1.027; champion 0.992 / 0.977 / 1.009; `matched` 0.966 / 0.914 / 0.966.
 Residual load 2026-11-28 (GW MAE): champion trees 2.05, mixed 1.35; `matched` trees 1.62, mixed 1.59.
