@@ -3,6 +3,8 @@
 A research lab for day-ahead price forecasts for Germany. It is built around the deployed EpexPredictor ensemble.
 
 - **Design (what the lab is meant to become):** [`docs/DESIGN.md`](docs/DESIGN.md); section 1a (proposed) describes the lab as one algorithm judged on its forward record.
+- **Charter of A and the weekly meta step:** `docs/DESIGN.md` section 1b, [`docs/META_PROCEDURE.md`](docs/META_PROCEDURE.md),
+  [`docs/META_LOG.md`](docs/META_LOG.md), [`docs/AGENDA.md`](docs/AGENDA.md); the policy files in `lab/policy/`.
 - **Migration (what was carried over from the fork and what was left behind):** [`docs/MIGRATION.md`](docs/MIGRATION.md).
 - **Daily operation (current commands):** [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
 - **Licence and attribution:** [`LICENSE`](LICENSE) (BSD 3-Clause, Adrian Batzill and contributors, for the app) and
@@ -21,6 +23,7 @@ A research lab for day-ahead price forecasts for Germany. It is built around the
 | `lab/harness/common.py` | Daily MAE and the paired 7-day block bootstrap. |
 | `lab/live/` | The daily live forecast: `live_forecast.py` runs `live_fetch.py`, `app_run.py`, the harness (champion, `matched`, `matchedifs`) and upstream. It also holds the scorers `score_live.py` (live days), `score_cache.py` (stored npz) and `naive.py`, and `export_data.py` (copies a day into the data repository by allow-list). |
 | `lab/inputs/` | Input readers, loggers and producers: `points.json` (the 58 DE grid points), `s3_weather.py` (Open-Meteo S3 bucket), `ifs_live.py` / `ifs_build.py` (ECMWF IFS vintages on the 58 grid points), `mosmix_log.py` (DWD MOSMIX), and the producers of the scratch weather archives `dl_dense.py`, `dl_dense2.py`, `download_prev_all.py`, `fetch_fresh.py`, `fetch_d1.py` (quota-limited APIs; see `docs/MIGRATION.md`). |
+| `lab/policy/` | The team-forecast policy (EPEX META, `docs/DESIGN.md` 1b): `active.json`, `history/`, `schema.json`, the validator and resolver `validate.py` (the only way the nightly run reads the policy), `apply.py` (builds A from the night's members) and `topline.py` (the meta step's reader of the top-line test). |
 | `lab/setup_env.sh` | Builds the three Python environments in `$LAB_SP`. |
 | `install/` | Installer: a Proxmox LXC (`install/ct/`, community-scripts style) or any Debian/Ubuntu host (`install/install.sh`). |
 | `lab/upstream/` | The upstream comparison: `upstream_bt.py`, `fetch_upstream.sh` (fetches b3nn0/EpexPredictor at 9c0c17c into scratch) and `faithful_bt_37978d1.py` (the pinned harness used by its backtest mode). |

@@ -1,0 +1,174 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "lab/policy/schema.json",
+ "title": "EPEX META team-forecast policy (active.json), schema_version 1",
+ "description": "Syntax only. Sums to 1 per window, rate limits, record length, cadence and the tuned lever's availability are checked by lab/policy/validate.py, which is authoritative; the live run reads the policy only through validate.resolve().",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "schema_version",
+  "a_version",
+  "policy_id",
+  "first_delivery_day",
+  "team",
+  "shadows",
+  "tuned",
+  "log_ref"
+ ],
+ "properties": {
+  "schema_version": {
+   "const": 1
+  },
+  "a_version": {
+   "const": 1,
+   "description": "Version of A (charter, validator, meta-procedure). Changes only by a tier-2 change; the record of A restarts."
+  },
+  "policy_id": {
+   "type": "string",
+   "pattern": "^\\d{4}-\\d{2}-\\d{2}(-[a-z0-9]+)?$",
+   "description": "Date of the meta run that wrote it (Berlin), optional suffix."
+  },
+  "first_delivery_day": {
+   "type": "string",
+   "format": "date",
+   "description": "First delivery day D whose forecast (issued 00:00 Berlin on D-1) uses this policy."
+  },
+  "team": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "00-06",
+    "06-10",
+    "10-16",
+    "16-21",
+    "21-24"
+   ],
+   "description": "Per local window of D: convex weights over components <source>.<member>; zero weights are omitted.",
+   "properties": {
+    "00-06": {
+     "type": "object",
+     "minProperties": 1,
+     "propertyNames": {
+      "pattern": "^(champion|app|matched|matchedifs|tuned)\\.(trees|timestral|market|blend)$"
+     },
+     "additionalProperties": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 1,
+      "multipleOf": 0.005
+     }
+    },
+    "06-10": {
+     "type": "object",
+     "minProperties": 1,
+     "propertyNames": {
+      "pattern": "^(champion|app|matched|matchedifs|tuned)\\.(trees|timestral|market|blend)$"
+     },
+     "additionalProperties": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 1,
+      "multipleOf": 0.005
+     }
+    },
+    "10-16": {
+     "type": "object",
+     "minProperties": 1,
+     "propertyNames": {
+      "pattern": "^(champion|app|matched|matchedifs|tuned)\\.(trees|timestral|market|blend)$"
+     },
+     "additionalProperties": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 1,
+      "multipleOf": 0.005
+     }
+    },
+    "16-21": {
+     "type": "object",
+     "minProperties": 1,
+     "propertyNames": {
+      "pattern": "^(champion|app|matched|matchedifs|tuned)\\.(trees|timestral|market|blend)$"
+     },
+     "additionalProperties": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 1,
+      "multipleOf": 0.005
+     }
+    },
+    "21-24": {
+     "type": "object",
+     "minProperties": 1,
+     "propertyNames": {
+      "pattern": "^(champion|app|matched|matchedifs|tuned)\\.(trees|timestral|market|blend)$"
+     },
+     "additionalProperties": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 1,
+      "multipleOf": 0.005
+     }
+    }
+   }
+  },
+  "shadows": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "matched",
+    "matchedifs",
+    "tuned"
+   ],
+   "properties": {
+    "matched": {
+     "type": "boolean"
+    },
+    "matchedifs": {
+     "type": "boolean"
+    },
+    "tuned": {
+     "type": "boolean"
+    }
+   }
+  },
+  "tuned": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "rl_variant",
+    "train_days",
+    "timestral_context"
+   ],
+   "properties": {
+    "rl_variant": {
+     "enum": [
+      "base",
+      "matched",
+      "matchedifs"
+     ]
+    },
+    "train_days": {
+     "type": "integer",
+     "minimum": 360,
+     "maximum": 720,
+     "description": "360 + a multiple of 30"
+    },
+    "timestral_context": {
+     "enum": [
+      4096,
+      6144,
+      8192
+     ]
+    }
+   }
+  },
+  "log_ref": {
+   "type": "string",
+   "pattern": "^docs/META_LOG\\.md"
+  },
+  "note": {
+   "type": "string"
+  }
+ }
+}

@@ -1,0 +1,17 @@
+{
+ "schema_version": 1,
+ "a_version": 1,
+ "policy_id": "2026-12-07",
+ "first_delivery_day": "2026-12-08",
+ "team": {
+  "00-06": {"champion.blend": 1.0},
+  "06-10": {"champion.blend": 1.0},
+  "10-16": {"champion.blend": 1.0},
+  "16-21": {"champion.blend": 1.0},
+  "21-24": {"champion.blend": 1.0}
+ },
+ "shadows": {"matched": true, "matchedifs": true, "tuned": false},
+ "tuned": {"rl_variant": "matched", "train_days": 540, "timestral_context": 8192},
+ "log_ref": "docs/META_LOG.md#2026-12-07-initial-policy",
+ "note": "Initial policy: the team forecast is the frozen champion (37978d1, rl base) at the midnight gate. The shadows matched and matchedifs keep running."
+}

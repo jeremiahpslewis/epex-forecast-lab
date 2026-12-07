@@ -1,6 +1,7 @@
 # Design: a forecast lab that improves itself under a fixed budget
 
-Status: draft, 2026-12-02; section 1a proposed 2026-12-03. Owner: the user. This document describes what the lab is meant to become and the rules it
+Status: draft, 2026-12-02; section 1a proposed 2026-12-03 and decided in part on 2026-12-07 (section 1b, the charter of A).
+Owner: the user. This document describes what the lab is meant to become and the rules it
 runs under. The current state (what exists today) is in `docs/MIGRATION.md`, `docs/SCOREBOARD.md` and
 `docs/TRIALS.md`.
 
@@ -20,10 +21,14 @@ Three properties matter more than any single model:
 3. **Many candidates run at once.** Daily errors are noisy, so a single candidate needs months to be judged. The lab gets
    its learning rate from running many shadows in parallel, not from deciding faster.
 
-## 1a. The lab as one algorithm (proposed, 2026-12-03)
+## 1a. The lab as one algorithm (proposed 2026-12-03, decided in part 2026-12-07)
 
-Status: proposed by the user on 2026-12-03, written up here; not yet in force. Sections 4–9 stand as they are until
-the owner decisions it raises (section 11) are made.
+Status: proposed by the user on 2026-12-03. On 2026-12-07 the owner decided the parts that section 1b turns into the
+charter of A: the forecast is issued at 00:00 Berlin on D-1 by a nightly run, A is the issued team forecast under a
+policy that a meta step sets once a week (not daily), bounded levers may change the issued forecast without passing
+section 4 first, and the frozen comparators keep running. Where this section and section 1b differ, 1b is in force.
+The rest of this section (the brief, tail multipliers, an LLM member) stays a proposal. Sections 4–9 stand as they are
+except where 1b says otherwise.
 
 **The claim.** The lab is judged as a single forecasting algorithm. Each morning a history-dependent policy A maps
 everything observed up to the gate, H_{1:t−1}, and the day's inputs x_t to the issued forecast ŷ_t for the 96 quarter
@@ -111,6 +116,119 @@ miss (`docs/results/P/`).
 and most of them rescored HELD (`docs/TRIALS.md`, P series). Each test was pre-registered, but HELD is now exploratory.
 A meta-step that reacts to single days would do the same thing faster and without the log. The guard is the one used
 here: rolling windows, fixed criteria before scoring, a complete trials log, and the forward test as the only judge.
+
+## 1b. Charter of A (in force from 2026-12-07, A version 1)
+
+Written by EPEX META, the weekly meta forecaster, on the owner's decision of 2026-12-07. The coordinator reviews it
+and merges it; changes to it after that are tier 2 (below).
+
+**The gate and the run.** The forecast for delivery day D is issued at 00:00 Europe/Berlin on D-1, 24 to 48 hours
+ahead, by a nightly cloud session (EPEX DAILY). The same session scores and evaluates the previous forecasts once D's
+auction results are out (`docs/live/eval_*.md`). Everything known at 00:00 on D-1 may be used, and nothing later.
+Records made at the old 11:00 UTC gate (D = 2026-11-28 to 2026-12-07 and the days until the switch) belong to a
+different gate. They are context for the meta step, not part of any record at the midnight gate.
+
+**A.** A is the issued team forecast: `team_forecast_<D>.csv`, column `blend`, 96 quarter hours of D (92 or 100 on
+the clock-change days) in ct/kWh, as written by the nightly run before 00:00 Berlin on D-1 and hashed with the other
+files. The nightly run produces it from the members it has computed that night under the policy in force for D
+(`lab/policy/active.json`), which it reads only through `lab/policy/validate.py` (`resolve`) and applies only through
+`lab/policy/apply.py`. A is the composition of the members, the policy, the validator, the meta procedure
+(`docs/META_PROCEDURE.md`, together with the scheduled prompt that starts the weekly run) and this charter. Weekly
+policy changes made within tier 1 are steps of A, not new algorithms.
+
+**Identity of A.** `A_VERSION` in `lab/policy/validate.py` names the version of A. It changes, and the record of A
+restarts from zero as in section 3, when any of the following change: this charter, the validator's types, bounds,
+constants or rules, the meta procedure, the scheduled prompt of the weekly run, or the model that runs the meta step
+(as far as it is pinned; a change forced by the platform is logged in `docs/META_LOG.md` with the date). The record of
+an earlier version stays as it was and is reported next to the new one. A change that does not alter any decision the
+validator would accept (a fix to a message, a comment, a test) does not make a new A. Flipping `TEAM_SCORED` (below)
+does not either, because it only switches on what this charter already allows.
+
+**Frozen comparators.** They keep running every night at the midnight gate on the same snapshot as A, whatever the
+policy says, and the policy cannot switch them off:
+
+| comparator | what | stored as |
+|---|---|---|
+| champion | the faithful harness at 37978d1, `--rl-variant base`, on the night's inputs: trees, Timestral, market route, equal thirds | `forecast_<D>_champion.csv` |
+| upstream | b3nn0/EpexPredictor 9c0c17c on the champion's staging | `forecast_<D>_upstream.csv` |
+| naive | the same local quarter hour one week earlier | computed by the scorer |
+
+The app (`forecast_<D>_app.csv`) also keeps running: it is the deployed code and the champion's fallback. It may be
+a source of A but is not a comparator.
+
+**Top-line test.** The daily difference is d_t = MAE_t(A) − MAE_t(champion), in ct/kWh over the quarter hours of D,
+both scored by the scorer from the issued files. It goes through section 4's confidence sequence unchanged:
+non-overlapping 7-day blocks counted from the first delivery day of the current A version, block means clipped to
+[−0.35, +0.35], an always-valid empirical-Bernstein confidence sequence, failed days excluded and logged. Versions of A
+are numbered like candidates, and version k is tested at α_k = 0.10 · 6 / (π² k²) (0.061 for k = 1). Reported effects
+are shrunk towards zero. A is better than the champion once the upper bound is below 0, worse once the lower bound is
+above 0; until then the result is "undecided", and the meta step reports the running bounds every week
+(`lab/policy/topline.py` is the meta step's reader; an official implementation under `lab/scoring/` wins where it
+exists).
+
+How long this takes was measured when the reader was written (`lab/policy/topline.py`, predictable plug-in bets capped
+at 0.5, block standard deviation 0.08, 200 simulated records per row). It is slower than section 4's table, because a
+confidence sequence that is valid for every distribution on [−B, B] cannot bet more than the range allows:
+
+| true gain of A | blocks to a decision, median | decided within 39 blocks |
+|---|---|---|
+| 0.17 ct/kWh | 30 | all |
+| 0.10 ct/kWh | 52 | 1% |
+| 0.05 ct/kWh | more than 80 | none |
+
+So the top line will say "undecided" for most of the first year unless A is much better or much worse than the
+champion. Bets sized from a backtest (section 4) would shorten this somewhat (with the cap at 0.75: 21 and 36 blocks);
+A has no backtest, so the reader uses the default. Whether section 4's table and B should be revisited is a question
+about the judge, for the owner.
+
+**Safety rule inside A.** If the mean of d_t over the last 28 scored days exceeds +0.10 ct/kWh, or the confidence
+sequence's lower bound is above 0, the meta step's next policy is the champion policy. This is a decision of A, taken
+on A's own record; it does not change how A is judged.
+
+**Tier 1: levers the meta step applies without asking, through the policy file.** Each is typed and bounded in
+`lab/policy/validate.py`; the JSON schema is `lab/policy/schema.json`.
+
+| lever | type and bounds | rate and record rules |
+|---|---|---|
+| team forecast by window | for each window of D's local clock (00–06, 06–10, 10–16, 16–21, 21–24, section 5): convex weights over components `<source>.<member>`, source in {champion, app, matched, matchedifs, tuned}, member in {trees, timestral, market, blend}; each weight in (0, 1] on a 0.005 grid, summing to 1. Upstream and naive are comparators and are never components. "Which member is the team forecast" is the special case of weight 1 on one component | per window, the total variation distance (half the sum of absolute weight changes, with `x.blend` counted as thirds of x's members) is at most 0.05 against the previous policy and at most 0.10 against the policy in force 28 days earlier. A source carries weight only with at least 28 days of record at the midnight gate, switched on without a break |
+| registered shadows on or off | booleans for `matched`, `matchedifs`, `tuned` | a shadow that carries weight cannot be switched off; switching one off and on restarts its record for the 28-day rule |
+| tuned shadow's parameters | `rl_variant` in {base, matched, matchedifs}; `train_days` in 360–720 in steps of 30 (the app's 540 is the default); `timestral_context` in {4096, 6144, 8192} quarter hours (default 8192) | any change restarts the tuned shadow's record; not usable until the live run implements the tuned shadow (`TUNED_IMPLEMENTED`, a tier-2 change), so until then it stays off at its defaults |
+| cadence | at most one policy per week: a new policy starts at least 6 days after the previous one | a reversion to the champion policy (weight 1 on `champion.blend` in every window) is always allowed, at any time and of any size |
+
+The rate limit follows section 5's measured noise. There, κ is set so that moving a weight by about 0.1 takes about a
+month of consistent evidence, and equal thirds beat about 150 learned weightings on the stored days. A weekly step of
+0.05 with a 28-day cap of 0.10 keeps the average speed at section 5's 0.1 per month while letting a weekly decision
+be made in one step instead of fractions. The 28-day record rule means no weight moves before about 2027-01-06 at the
+earliest, and only to sources whose record at the new gate has 4 complete blocks.
+
+Until the scorer scores the issued team forecast itself (`TEAM_SCORED` in the validator, switched on with the scorer
+change; today the scorer scores the members in `forecast_<D>_all.csv` and A is identical to `champion_blend`), the
+validator accepts only the champion policy.
+
+**Tier 2: only with the owner's explicit yes to one of the weekly questions.**
+- code changes to `predictor/`, the harness, the live run or the policy code (including implementing the tuned shadow);
+- new members, new shadows, new data sources;
+- changes to the validator's bounds, constants or rules, to this charter, or to the meta procedure (each makes a new A);
+- anything else not in the tier-1 table.
+
+Code the meta step writes for tier 2 goes on a branch and to the coordinator for review. It reaches `main` only with
+the owner's yes and the coordinator's merge. New components still enter as shadows and are judged by section 4.
+
+**Questions to the owner.** At most three per week, asked in the weekly session, each standing on its own: the
+evidence in one or two sentences and a recommended option first. A question not answered by the end of that week's
+session counts as "no" for that week. The meta step does not ask about anything tier 1 already allows.
+
+**What the meta step never does.** It does not change how A is judged: the scorers, the comparators, the stored record
+in the data repository, this test, the hashing. It does not write to the data repository. It puts no EPEX price data
+into either repository. It does not react to single days: every decision reads rolling 4–8 week windows, matched day
+types and the residual-load scores, against a criterion written down before the outcome is looked at
+(`docs/META_PROCEDURE.md`).
+
+**Record of the meta step.** Each policy is committed to the lab's `main` before the midnight run that first uses it,
+as `lab/policy/active.json` and a copy in `lab/policy/history/<policy_id>.json`, with the week's evidence, the
+pre-registered criteria, the decision and the questions in `docs/META_LOG.md`. The nightly run writes the policy id,
+its SHA-256 and the resolver's provenance (`active`, `history`, `fallback:previous` or `fallback:champion`, with any
+validation errors) into the input log of D, which is hashed and pushed with the forecast.
 
 ## 2. What exists now (2026-12-02)
 
@@ -446,13 +564,13 @@ The research agent never edits `lab/harness/`, `lab/scoring/`, `lab/promotion/` 
 
 ## 11. Open decisions for the user
 
-- the proposal in section 1a (the lab judged as one algorithm A with a daily meta-step):
-  - whether bounded levers may change the issued forecast without passing section 4 first;
-  - which levers the meta-step gets and their rate limits (window weights at most section 5's speed);
-  - the frozen comparators that keep running once A moves (at least the champion, upstream and naive);
+- the proposal in section 1a: decided on 2026-12-07 (section 1b) that A is the issued team forecast under a weekly
+  policy, that bounded levers may change it without passing section 4 first, which levers and rate limits apply, and
+  that the champion, upstream and naive keep running as frozen comparators. Still open:
   - whether an LLM member is registered at all, given the forward-only constraint and the weak prior from the
     outage test;
   - whether quantile outputs are added, which the tail lever needs;
+  - whether section 4's power table and B should be revisited, given the slower decisions measured in section 1b;
 - the daily token allowance N_tokens and the weekly supervisor allowance;
 - whether the scoring session may store realised prices in the private data repository (currently no);
 - the cloud environment for fresh daily sessions: hosts, the setup script, and the ENTSO-E secret;
