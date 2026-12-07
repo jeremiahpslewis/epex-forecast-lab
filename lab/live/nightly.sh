@@ -7,7 +7,13 @@
 #              figures are complete); export scores only, push;
 #   3. eval:   lab/live/eval_day.py prints the numbers for docs/live/eval_<D-1>.md and the SCOREBOARD line (written by the
 #              session, in prose; this script does not write them).
-# D = (Berlin date at the coming 00:00 Berlin) + 1, i.e. the day after tomorrow as seen at 23:07 Berlin.
+# D = (Berlin date at the coming 00:00 Berlin) + 1, i.e. the day after tomorrow as seen at 22:37 Berlin.
+#
+# Idempotent (the 23:30 Berlin watchdog reruns it if forecasts/<D>/ is not on the data repository's main): one run at a
+# time ($LAB_SP/nightly.lock; a second start exits 3 while the first is alive); a D already on the data repository's
+# main is not forecast again; a forecast already issued in scratch is exported and pushed, not recomputed; issued files
+# are never overwritten (export_data.py refuses different content and skips identical files); a day/part already scored
+# in the data repository is not scored again; a late push is written into the note before it is committed.
 #
 # usage: lab/live/nightly.sh [--dry-run] [--day D] [--skip-score]
 #   --dry-run  everything runs, but nothing is pushed: the forecast goes to $LAB_SP/live/dry/<D> (labelled DRY RUN), the
@@ -51,6 +57,8 @@ EOF
 log "nightly cycle: D=$D, deadline $DEADLINE_UTC, score prices of $SCORE_P, residual load of $RL_T, dry run $DRY, LAB_SP=$LAB_SP"
 PY="$LAB_SP/tsvenv/bin/python"
 mkdir -p "$LAB_SP"
+exec 9>"$LAB_SP/nightly.lock"
+if ! flock -n 9; then log "another nightly run holds $LAB_SP/nightly.lock: exiting"; exit 3; fi
 
 # 0) environments, upstream, data checkout, restored history (all no-ops when the container is warm)
 if [ ! -x "$PY" ] || [ ! -x "$LAB_SP/omvenv/bin/python" ] || [ ! -x "$LAB_SP/venv/bin/python" ] \
@@ -63,16 +71,30 @@ if [ "$DRY" = 0 ]; then
     git -C "$DATA" pull -q --ff-only || log "WARNING: data repository pull failed"
 fi
 step "$PY" "$LAB/lab/live/weather_archive.py" restore --data "$DATA"
-[ -f "$LAB_SP/live/scores.csv" ] || { mkdir -p "$LAB_SP/live"; cp "$DATA/scores/scores.csv" "$LAB_SP/live/scores.csv" && log "scores.csv seeded from the data repository"; }
+# scratch's scores.csv must extend the data repository's (append only): seed it from there when it does not
+mkdir -p "$LAB_SP/live"
+python3 - "$DATA/scores/scores.csv" "$LAB_SP/live/scores.csv" <<'EOF2' && log "scores.csv (re)seeded from the data repository"
+import os, shutil, sys
+src, dst = sys.argv[1:]
+old = open(src, "rb").read()
+cur = open(dst, "rb").read() if os.path.exists(dst) else b""
+oh, _, orest = old.partition(b"\n")
+ch, _, crest = cur.partition(b"\n")
+ok = cur.startswith(old) or (ch == oh + b",team_blend,policy_id" and crest.startswith(orest))
+sys.exit(1 if ok else shutil.copyfile(src, dst) and 0)
+EOF2
+ISSUED=0
+[ "$DRY" = 0 ] && [ -f "$DATA/forecasts/$D/SHA256SUMS" ] && ISSUED=1 && log "forecasts/$D is already on the data repository's main: issue steps skipped"
 
 # 1) price / TSO / gas history (scratch only; missing ranges only) and the MOSMIX log
 step timeout 1200 "$PY" "$LAB/lab/live/bootstrap_stores.py" --parts prices,generation,gas || log "WARNING: bootstrap incomplete, see above"
 for f in "$LAB_SP"/live/stores/weather_v2_DE_LU.json.gz "$LAB_SP"/live/stores/gridweather_v1_DE_LU.json.gz; do
     [ -f "$f" ] || log "WARNING: $(basename "$f") missing: the weather history was not restored; the forecast trains on what the fetch brings"
 done
-step timeout 300 "$PY" "$LAB/lab/inputs/mosmix_log.py" || log "WARNING: MOSMIX log failed (a missed day is lost)"
+[ "$ISSUED" = 1 ] || step timeout 300 "$PY" "$LAB/lab/inputs/mosmix_log.py" || log "WARNING: MOSMIX log failed (a missed day is lost)"
 
-# 2) the forecast
+# 2) the forecast (skipped if already issued in scratch or on the data repository)
+if [ "$ISSUED" = 0 ]; then
 FC=(timeout 1500 "$PY" "$LAB/lab/live/live_forecast.py" --day "$D")
 OUT="$LAB_SP/live/$D"
 if [ "$DRY" = 1 ]; then
@@ -80,8 +102,12 @@ if [ "$DRY" = 1 ]; then
     rm -rf "$OUT"
     FC+=(--dry-run --deadline "$(python3 -c "import sys,datetime as d;t=d.datetime.now(d.timezone.utc)+d.timedelta(minutes=22);print(t.strftime('%Y-%m-%dT%H:%M'))")")
 fi
-step "${FC[@]}"
-rc_fc=$?
+if [ -f "$OUT/SHA256SUMS" ]; then
+    log "$OUT already holds an issued forecast: not recomputed, exported as it is"; rc_fc=0
+else
+    step "${FC[@]}"
+    rc_fc=$?
+fi
 if [ ! -f "$OUT/SHA256SUMS" ]; then
     log "ABORT: no forecast issued for D=$D (exit $rc_fc); see $OUT/*.log"
     exit 1
@@ -105,17 +131,26 @@ if [ "$DRY" = 0 ] && [ $rc_ex = 0 ]; then
 fi
 NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 if [[ "$NOW" < "$DEADLINE_UTC" ]]; then log "forecasts/$D exported at $NOW, before the deadline $DEADLINE_UTC"
-else log "LATE: forecasts/$D exported at $NOW, after the deadline $DEADLINE_UTC: the note must say it was not pushed before it"; fi
+else
+    LATE_MIN=$(( ( $(date -u +%s) - $(date -u -d "$DEADLINE_UTC" +%s) ) / 60 ))
+    log "LATE: forecasts/$D pushed at $NOW, $LATE_MIN min after the deadline $DEADLINE_UTC"
+    if [ "$DRY" = 0 ] && ! git -C "$LAB" ls-files --error-unmatch "docs/live/$D.md" >/dev/null 2>&1 && [ -f "$LAB/docs/live/$D.md" ]; then
+        printf '\n**Not pushed before the issue time:** forecasts/%s/ reached the data repository at %s, %s minutes after the deadline %s. The forecast was computed before the deadline (input log) but the record does not prove it.\n' \
+            "$D" "$NOW" "$LATE_MIN" "$DEADLINE_UTC" >> "$LAB/docs/live/$D.md"
+    fi
+fi
 if [ "$DRY" = 0 ]; then
     git -C "$LAB" add "docs/live/$D.md" && git -C "$LAB" commit -q -m "Live D=$D issued (hashes only)" -- "docs/live/$D.md" \
         && for i in 1 2 3 4; do git -C "$LAB" push -q origin HEAD:main && break; sleep $((2 ** i)); done
 fi
 log "issue done"
+fi
 
 # 4) scores (prices of D-1, residual load of today's date); never touches forecasts/
 [ "$SKIP_SCORE" = 1 ] && exit 0
 for day_part in "$SCORE_P:prices" "$RL_T:rl"; do
     sd="${day_part%%:*}"; part="${day_part##*:}"
+    if [ "$DRY" = 0 ] && [ -f "$DATA/scores/$sd/score_$part.md" ]; then log "scores/$sd/score_$part.md exists: not scored again"; continue; fi
     if [ ! -f "$LAB_SP/live/$sd/forecast_${sd}_all.csv" ] && [ -d "$DATA/forecasts/$sd" ]; then
         mkdir -p "$LAB_SP/live/$sd" && cp "$DATA/forecasts/$sd"/* "$LAB_SP/live/$sd/" && log "forecasts/$sd copied from the data repository for scoring"
     fi
