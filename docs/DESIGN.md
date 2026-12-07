@@ -489,7 +489,7 @@ The research agent never edits `lab/harness/`, `lab/scoring/`, `lab/promotion/` 
   five forecasts take about 7 minutes. The shadow budget is whatever fits between that and a safety margin of 10
   minutes. Each component's measured cost is in the registry (phase 2).
 - **Scheduling (from 2026-12-07).** One nightly cycle in a Claude cloud session (EPEX DAILY), fired by a scheduled task at
-  about 23:07 Berlin on D-2: MOSMIX log, live forecast for D, push before D-1 00:00 Berlin (section 8), then the price
+  about 22:37 Berlin on D-2: MOSMIX log, live forecast for D, push before D-1 00:00 Berlin (section 8), then the price
   score of D-1 (cleared at noon that day), the residual-load score of the day that is ending, and the evaluation. A
   separate weekly session (EPEX META) adjusts the policy on Sunday mornings. Nothing runs on a local machine; the
   systemd timers of `install/` (09:10 UTC forecast, 09:44 MOSMIX, 13:45 Berlin scoring) are obsolete. Commands in

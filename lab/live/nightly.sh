@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The nightly cycle of the lab (midnight issue time, owner decision 2026-12-07), run in a Claude cloud session by the
-# scheduled task at about 23:07 Europe/Berlin. Works from a fresh container: builds what is missing, then
+# scheduled task at about 22:37 Europe/Berlin (watchdog rerun at 23:30 if forecasts/<D>/ is not on the data main). Works from a fresh container: builds what is missing, then
 #   1. issue:  forecast for D (D-1 00:00 Berlin is the deadline), export forecasts/<D>/ to the data repository and push
 #              it to main BEFORE the deadline, then commit docs/live/<D>.md to the lab's main;
 #   2. score:  prices of D-1 (its auction cleared at noon today) and the residual load of today's date (its TSO day-ahead

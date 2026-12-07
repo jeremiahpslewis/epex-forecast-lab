@@ -2,7 +2,7 @@
 decision 2026-12-07; until then the gate was D-1 12:00 Berlin, still available as --gate noon for replays).
 
 The "gate" below is the issue time: no input published after it may be used, and the forecast must be pushed before it
-(docs/RUNBOOK.md). The run starts about 50 minutes before it (scheduled task at ~23:07 Berlin on D-2).
+(docs/RUNBOOK.md). The run starts about 80 minutes before it (scheduled task at ~22:37 Berlin on D-2, watchdog rerun at 23:30).
 
 Steps (all on this machine, ~10-15 min, see docs/LIVE.md):
  1. live_fetch.py: the app's store classes bring SP/live/stores up to date (prices, gas, TSO figures, latest weather

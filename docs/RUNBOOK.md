@@ -8,9 +8,14 @@ Times are UTC unless marked Berlin.
 and the forecast must be pushed before it. Until 2026-12-07 the gate was D-1 12:00 Berlin with a 09:10 UTC run (last
 issued day 2026-12-07); that path is still in the code as `--gate noon` for replays and the bit-identity check.
 
-Everything runs in Claude cloud sessions: a scheduled task fires into the EPEX DAILY session at about **23:07 Berlin on
-D-2**, and the session runs `lab/live/nightly.sh`. Nothing runs on a local machine and no systemd timer is in use
-(`install/` is kept for a self-hosted setup, but its 09:10 timers are obsolete).
+Everything runs in Claude cloud sessions: a scheduled task fires into the EPEX DAILY session at about **22:37 Berlin on
+D-2** (an earlier start leaves room for one rerun after a container restart; the information cut-off is still the
+00:00 Berlin gate), and the session checks out and pulls the lab's `main`, then runs `lab/live/nightly.sh`. A second
+firing at **23:30 Berlin** is a watchdog: if `forecasts/<D>/` is not on the data repository's `main` by then, the cycle
+is rerun at once. `nightly.sh` is idempotent for that case: one run at a time (`$LAB_SP/nightly.lock`), an issued day is
+not forecast again, a forecast issued in scratch is exported as it is, issued files are never overwritten, a scored day
+is not scored again, and a late push is written into the note. Nothing runs on a local machine and no systemd timer is
+in use (`install/` is kept for a self-hosted setup, but its 09:10 timers are obsolete).
 
 ## What a fresh container needs, and where it comes from
 
