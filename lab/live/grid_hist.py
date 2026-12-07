@@ -4,8 +4,10 @@ history after the static files end (dense/hist.parquet: d2 to 2026-11-10; fresh_
 Owner-approved harness change of 2026-12-02 (docs/MIGRATION.md, open item B2).
 
 Rules (checked on the stored live files, 2026-12-02):
-  * only files fetched from the Open-Meteo API are accumulated. The S3 fallback is a different blend (S3_WEATHER.md)
-    and the training history is API data;
+  * until 2026-12-07 only files fetched from the Open-Meteo API were accumulated. Since the owner made S3 the standing
+    live weather source (2026-12-07), S3-sourced files are accumulated too (coordinator decision), and every addition
+    is labelled with its source in $LAB_SP/dense/grid_prev_hist.sources.json (fetch time, source, rows added, first and
+    last valid time), so the S3 rows can be told apart from the API rows;
   * only rows with valid time <= fetch time + 24 h are kept. Later rows of a file can still change in a later fetch (two
     API fetches agree exactly up to about fetch + 41 h and differ after it);
   * the first value stored for a row is kept (existing rows win), so the history never changes after the fact;
@@ -36,7 +38,7 @@ def _valid(g: pd.DataFrame) -> bool:
 
 def accumulate(src: str, fetched_utc, source: str, hist: str = HIST) -> dict:
     """add one morning's file to the history; returns a small summary for the fetch log"""
-    if source != "api":
+    if source not in ("api", "s3"):
         return {"added": 0, "skipped": f"source {source}"}
     g = pd.read_parquet(src)
     if not _valid(g):
@@ -53,7 +55,18 @@ def accumulate(src: str, fetched_utc, source: str, hist: str = HIST) -> dict:
     tmp = hist + ".tmp"
     out.to_parquet(tmp)
     os.replace(tmp, hist)
-    return {"added": int(len(new_rows)), "rows": int(len(out)), "last": str(out.index.max())}
+    lab = hist.replace(".parquet", ".sources.json")
+    try:
+        labels = json.load(open(lab))
+    except (OSError, ValueError):
+        labels = []
+    if len(new_rows):
+        labels.append({"fetched_utc": str(fetched_utc), "source": source, "rows_added": int(len(new_rows)),
+                       "first": str(new_rows.min()), "last": str(new_rows.max())})
+        with open(lab + ".tmp", "w") as f:
+            json.dump(labels, f, indent=1)
+        os.replace(lab + ".tmp", lab)
+    return {"added": int(len(new_rows)), "rows": int(len(out)), "last": str(out.index.max()), "source": source}
 
 
 def _source(live_dir: str) -> tuple[str, str] | None:

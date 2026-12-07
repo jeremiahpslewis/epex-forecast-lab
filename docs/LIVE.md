@@ -6,10 +6,11 @@
 > `lab/live/nightly.sh` in a Claude cloud session (scheduled task at about 23:07 Berlin on D-2); the 09:10 UTC run and the
 > D-1 12:00 gate below are history (last issued day 2026-12-07). What changed in `live_forecast.py`: the gate is
 > `gate_of(D, "midnight")` and is passed to the harness as `FAITHFUL_GATE`; hard stops are gate − 15 min for the shadows
-> and gate − 8 min for app and champion; the team forecast follows `lab/policy/active.json` through META's validator
-> (`policy_run.py`, record `policy_<D>.json`); the input log adds `gas_day_D-1_present`, `gate_kind` and the policy
-> used. Weather comes from the S3 bucket on most nights, because the Open-Meteo API quota on the shared egress IP is
-> spent by the evening. Commands, state and budgets: `docs/RUNBOOK.md`.
+> and gate − 8 min for app and champion; the team forecast is built by EPEX META's
+> `lab/policy/apply.team_forecast` (run by `policy_run.py`, record `policy_<D>.json`); the input log adds
+> `gas_day_D-1_present`, `gate_kind` and the policy block. **Owner's decision of 2026-12-07: the live weather comes
+> from Open-Meteo's S3 bucket every night, for every member** (no paid API key; the free quota on the shared egress IP
+> is spent by the evening). Commands, state and budgets: `docs/RUNBOOK.md`.
 
 # Daily live forecast (team E)
 

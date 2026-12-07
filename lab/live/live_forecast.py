@@ -32,8 +32,8 @@ Steps (all on this machine, ~10-15 min, see docs/LIVE.md):
     trees, timestral, market and the blend; forecast_<D>_upstream.csv (blend = upstream's forecast, no members);
     forecast_<D>_all.csv with every column (upstream: upstream_blend); team_forecast_<D>.csv = champion,
     or app if champion failed (S's rule of 2026-11-26; matched and the rest are shadows), until 2026-12-07; from then on
-    the team forecast follows lab/policy/active.json through META's validator (policy_run.py; fallbacks: previous valid
-    policy, champion, app), and the policy used is written as policy_<D>.json. input_log_<D>.md/.json. SHA256SUMS. Never
+    the team forecast is EPEX META's policy (lab/policy/apply.team_forecast, run by policy_run.py; fallbacks inside it:
+    history, built-in champion; if it fails: champion, app), and the policy used is written as policy_<D>.json. input_log_<D>.md/.json. SHA256SUMS. Never
     overwrites an issued file (use a new --out to rerun).
 
 usage:  LAB_SP=... $LAB_SP/tsvenv/bin/python lab/live/live_forecast.py --day 2026-11-28
@@ -42,7 +42,6 @@ usage:  LAB_SP=... $LAB_SP/tsvenv/bin/python lab/live/live_forecast.py --day 202
         [--no-matchedifs]           (skip the IFS step and the matchedifs shadow)
         [--no-upstream]             (skip the upstream comparison forecast)
         [--gate midnight|noon]      (issue time; default midnight = D-1 00:00 Berlin; passed to the harness as FAITHFUL_GATE)
-        [--data DIR]                (data repository checkout: the previous valid policy is looked up there if scratch has none)
 """
 import argparse
 import atexit
@@ -311,7 +310,7 @@ def main():
                                        "gate - 8 min (team members) and gate - 15 min (shadows); dry run: fetch end + 15 min")
     ap.add_argument("--gate", choices=("midnight", "noon"), default="midnight",
                     help="issue time: midnight = D-1 00:00 Berlin (default), noon = D-1 12:00 Berlin (the old gate, replays)")
-    ap.add_argument("--data", help="data repository checkout (previous valid policy); default env EPEX_DATA_DIR")
+
     a = ap.parse_args()
     d = date.fromisoformat(a.day)
     out = a.out or (f"{SP}/live/dry/{d}" if a.dry_run else f"{SP}/live/{d}")
@@ -565,16 +564,8 @@ def main():
             up.setdefault("error", clean_err(f"output not usable: {clean_err(e, 280, SP)}", 300, SP))
             print(f"upstream: {up['error']}", flush=True)
     chk["upstream"] = up
-    # team forecast (2026-12-07): according to lab/policy/active.json through META's validator, else the previous valid
-    # policy, else the frozen champion (S's rule of 2026-11-26), else the app; every fallback is logged
-    if not any(ok.get(n) for n in ("champion", "app")) and not any(ok.values()):
-        sys.exit("ABORT: no forecast succeeded; see run_*.log")
-    try:
-        team, team_df, prec = policy_run.team_forecast(d, out, {n: f for n, f in frames.items() if ok.get(n)}, ok, day_index(d),
-                                                         REPO, SP, PY, PRICE_BOUNDS, a.data)
-    except RuntimeError as e:
-        sys.exit(f"ABORT: {e}; see run_*.log")
-    print(f"team forecast: {team} ({policy_run.fallback_note(prec)})", flush=True)
+    if not any(ok.get(n) for n in ("champion", "app")):
+        sys.exit("ABORT: neither champion nor app succeeded; see run_*.log")
     wsrc = "; ".join(f"{k} {v.get('source')} fetched {v.get('weather_fetched_utc', v.get('fetched_utc'))}" for k, v in flog["weather"].items())
     label = "DRY RUN (auction already held; not scored)" if a.dry_run else "LIVE"
     roles = {"champion": "TEAM FORECAST candidate: frozen champion config (faithful harness, rl base) on live inputs",
@@ -587,13 +578,18 @@ def main():
     def header(role):
         return (f"# DE day-ahead forecast for {d} ({label}), ct/kWh, 96 local quarter hours; {role}\n"
                 f"# issued {datetime.now(timezone.utc).isoformat(timespec='seconds')} UTC, gate {gate} UTC\n"
-                f"# weather per store (source: primary = api.open-meteo.com, fallback = previous-runs-api same request, stored = earlier fetch): {wsrc}\n")
+                f"# weather per store (source: s3 = Open-Meteo open-data bucket, the standing source since 2026-12-07; primary = api.open-meteo.com, fallback = previous-runs-api same request, stored = earlier fetch): {wsrc}\n")
 
     for name, df in frames.items():
         atomic_write(f"{out}/forecast_{d}_{name}.csv", header(roles[name]) + df.to_csv(index=False))
     atomic_write(f"{out}/forecast_{d}_all.csv",
                  header("all members of app / champion / matched(shadow) / matchedifs(shadow, if it ran), upstream_blend (comparison, if it ran), "
                         "plus residual load in GW") + allcols.to_csv(index=False))
+    # team forecast (2026-12-07): EPEX META's policy code on the _all.csv just written (lab/policy/apply.team_forecast in a
+    # time-limited process; inside it: active -> history -> built-in champion policy, per-window component fallbacks); if
+    # that process fails, the frozen champion, else the app. Every fallback is logged.
+    team, team_df, prec = policy_run.team_forecast(d, out, frames, ok, day_index(d), REPO, PY, PRICE_BOUNDS)
+    print(f"team forecast: {team} ({policy_run.fallback_note(prec)})", flush=True)
     atomic_write(f"{out}/team_forecast_{d}.csv",
                  header(f"TEAM FORECAST = {team}; {policy_run.fallback_note(prec)}"
                         + (" (champion failed or missed the deadline)" if team == "app" else ""))
@@ -606,7 +602,8 @@ def main():
            "finished_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
            "runtime_s": {"fetch": round(t_fetch - t0, 1), **secs, "total": round(time.time() - t0, 1)},
            "runs_ok": ok, "team_forecast_source": team, "gate_kind": a.gate,
-           "policy": {k: prec.get(k) for k in ("source", "policy_id", "sha256", "check", "attempts")}, "checks": chk,
+           "policy": {k: prec.get(k) for k in ("source", "policy_id", "policy_sha256", "provenance", "weights_used", "fallbacks",
+                                               "members_from")}, "checks": chk,
            "fetch": {k: v for k, v in flog.items() if k != "requests"}, "n_requests": len(flog.get("requests", [])),
            "hosts": sorted({r["host"] for r in flog.get("requests", [])}),
            "run_meta": {n: {k: m.get(k) for k in ("secs", "weather", "train_last_DE", "train_rows_stage1_DE", "rl_extra",
@@ -624,6 +621,7 @@ def main():
           "- weather (store: source, hosts, last valid, fetched):"]
     md += [f"  - {k}: this run {v.get('source')} via {v.get('hosts')}; forecast in use fetched {v.get('weather_fetched_utc', v.get('fetched_utc'))} "
            f"({v.get('weather_source', v.get('source'))}); last valid {v.get('last')}" for k, v in flog["weather"].items()]
+    md += [f"- weather source flag: {flog.get('weather_source_flag')} (owner decision 2026-12-07: S3 for every member, every night)"]
     md += ["- Open-Meteo model runs at fetch start (init / available, UTC):"]
     md += [f"  - {m}: {v.get('last_run_initialisation_time')} / {v.get('last_run_availability_time')}" for m, v in flog["openmeteo_model_runs_at_start"].items()]
     md += [f"- grid previous-runs (matched): {flog.get('grid_prev_live')}"]

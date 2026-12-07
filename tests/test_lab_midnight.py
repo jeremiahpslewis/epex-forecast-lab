@@ -61,90 +61,60 @@ def test_run_day_and_strict_vintages_at_midnight():
 def _frames(n=96):
     D = pd.date_range("2026-12-08 23:00", periods=n, freq="15min", tz="UTC")
     base = pd.DataFrame({"time_utc": D.strftime("%Y-%m-%dT%H:%MZ"), "time_local": D.tz_convert(TZ).strftime("%Y-%m-%dT%H:%M%z")})
-    fr = {}
+    fr, allc = {}, base.copy()
     for i, name in enumerate(("app", "champion")):
         df = base.copy()
         for c in ("trees", "timestral", "market", "blend"):
-            df[c] = 10.0 + i
+            df[c] = 10.0 + i + {"trees": 0.1, "timestral": 0.2, "market": 0.3, "blend": 0.0}[c]
+            allc[f"{name}_{c}"] = df[c]
         fr[name] = df
-    return D, fr
+    return D, fr, allc
 
 
-def _repo(tmp_path, validator=None, active=None):
-    repo = tmp_path / "repo"
-    (repo / "lab" / "policy").mkdir(parents=True)
-    if validator is not None:
-        (repo / "lab" / "policy" / "validate.py").write_text(validator)
-    if active is not None:
-        (repo / "lab" / "policy" / "active.json").write_text(json.dumps(active))
+def _out(tmp_path, allc, d="2026-12-09"):
     out = tmp_path / "out"
-    out.mkdir()
-    sp = tmp_path / "sp"
-    sp.mkdir()
-    return str(repo), str(out), str(sp)
+    out.mkdir(exist_ok=True)
+    allc.to_csv(out / f"forecast_{d}_all.csv", index=False)
+    return str(out)
 
 
-GOOD = '''
-import argparse, json, sys
-import pandas as pd
-ap = argparse.ArgumentParser(); ap.add_argument("cmd"); ap.add_argument("--policy"); ap.add_argument("--day")
-ap.add_argument("--forecasts"); ap.add_argument("--out"); a = ap.parse_args()
-p = json.load(open(a.policy))
-if a.cmd == "check":
-    ok = p.get("w") is not None
-    print(json.dumps({"ok": ok, "errors": [] if ok else ["no w"], "policy_id": p.get("id"), "requires": ["app", "champion"]}))
-    sys.exit(0 if ok else 1)
-f = {r: pd.read_csv(f"{a.forecasts}/forecast_{a.day}_{r}.csv", comment="#") for r in ("app", "champion")}
-out = f["champion"][["time_utc"]].copy()
-out["blend"] = p["w"] * f["app"]["blend"] + (1 - p["w"]) * f["champion"]["blend"]
-out.to_csv(a.out, index=False)
-'''
-
-
-def _write(out, d, fr):
-    for n, df in fr.items():
-        df.to_csv(f"{out}/forecast_{d}_{n}.csv", index=False)
-
-
-def test_builtin_champion_without_policy(tmp_path):
-    repo, out, sp = _repo(tmp_path)
-    D, fr = _frames()
-    name, team, rec = policy_run.team_forecast("2026-12-09", out, fr, {"app": True, "champion": True}, D, repo, sp, sys.executable)
-    assert name == "champion" and rec["source"] == "builtin" and (team["blend"] == 11.0).all()
-    assert rec["attempts"][0]["source"] == "active"
-
-
-def test_active_policy_applied_and_remembered(tmp_path):
-    repo, out, sp = _repo(tmp_path, GOOD, {"id": "p1", "w": 0.25})
-    D, fr = _frames()
-    _write(out, "2026-12-09", fr)
-    name, team, rec = policy_run.team_forecast("2026-12-09", out, fr, {"app": True, "champion": True}, D, repo, sp, sys.executable)
-    assert name == "policy:p1" and rec["source"] == "active"
-    assert np.allclose(team["blend"], 0.25 * 10 + 0.75 * 11)
-    assert json.load(open(f"{sp}/policy/last_valid.json"))["w"] == 0.25
+def test_meta_policy_in_force_gives_champion_blend(tmp_path):
+    """the policy on main (2026-12-07) is champion.blend in every window: A must equal the champion's blend"""
+    D, fr, allc = _frames()
+    out = _out(tmp_path, allc)
+    name, team, rec = policy_run.team_forecast("2026-12-09", out, fr, {"app": True, "champion": True}, D, REPO, sys.executable)
+    assert name.startswith("policy:") and rec["source"] == "policy" and rec["policy_id"]
+    assert np.allclose(team["blend"], 11.0) and np.allclose(team["trees"], 11.1)   # members are the champion's
+    assert list(team.columns) == ["time_utc", "time_local", "source", "trees", "timestral", "market", "blend"]
+    assert rec["policy_sha256"] and set(rec["weights_used"]) == {"00-06", "06-10", "10-16", "16-21", "21-24"}
     policy_run.write_record(out, "2026-12-09", rec)
-    assert json.load(open(f"{out}/policy_2026-12-09.json"))["policy_id"] == "p1"
+    assert json.load(open(f"{out}/policy_2026-12-09.json"))["policy_id"] == rec["policy_id"]
+    assert "fallback" not in policy_run.fallback_note(rec).split(";")[0]
 
 
-def test_invalid_active_falls_back_to_previous_then_champion(tmp_path):
-    repo, out, sp = _repo(tmp_path, GOOD, {"id": "bad"})
-    D, fr = _frames()
-    _write(out, "2026-12-09", fr)
-    ok = {"app": True, "champion": True}
-    name, team, rec = policy_run.team_forecast("2026-12-09", out, fr, ok, D, repo, sp, sys.executable)
-    assert name == "champion" and "rejected" in rec["attempts"][0]["result"]
-    os.makedirs(f"{sp}/policy", exist_ok=True)
-    json.dump({"id": "old", "w": 1.0}, open(f"{sp}/policy/last_valid.json", "w"))
-    name, team, rec = policy_run.team_forecast("2026-12-09", out, fr, ok, D, repo, sp, sys.executable)
-    assert name == "policy:old" and rec["source"] == "previous" and (team["blend"] == 10.0).all()
+def test_failed_champion_column_is_not_offered(tmp_path):
+    """a champion that failed tonight: its columns are withheld, the policy's window fallback goes to app.blend"""
+    D, fr, allc = _frames()
+    out = _out(tmp_path, allc)
+    name, team, rec = policy_run.team_forecast("2026-12-09", out, fr, {"app": True, "champion": False}, D, REPO, sys.executable)
+    assert np.allclose(team["blend"], 10.0) and rec["members_from"] == "app"
+    assert any("app.blend" in f for f in rec["fallbacks"])
 
 
-def test_policy_output_out_of_bounds_and_missing_validator(tmp_path):
-    repo, out, sp = _repo(tmp_path, GOOD, {"id": "huge", "w": 100.0})
-    D, fr = _frames()
-    _write(out, "2026-12-09", fr)
-    name, _, rec = policy_run.team_forecast("2026-12-09", out, fr, {"app": True, "champion": True}, D, repo, sp, sys.executable)
-    assert name == "champion" and "outside" in rec["attempts"][0]["result"]
-    repo2, out2, sp2 = _repo(tmp_path / "b", None, {"id": "x", "w": 0.5})
-    name, _, rec = policy_run.team_forecast("2026-12-09", out2, fr, {"app": True, "champion": False}, D, repo2, sp2, sys.executable)
-    assert name == "app" and "never read without it" in rec["attempts"][0]["result"]
+def test_policy_code_failure_falls_back_to_champion(tmp_path):
+    D, fr, allc = _frames()
+    out = _out(tmp_path, allc)
+    fake = tmp_path / "repo"
+    (fake / "lab" / "policy").mkdir(parents=True)   # no apply.py: the policy process fails
+    name, team, rec = policy_run.team_forecast("2026-12-09", out, fr, {"app": True, "champion": True}, D, str(fake), sys.executable)
+    assert name == "champion" and rec["source"] == "fallback-champion" and np.allclose(team["blend"], 11.0)
+    name, team, rec = policy_run.team_forecast("2026-12-09", out, fr, {"app": True, "champion": False}, D, str(fake), sys.executable)
+    assert name == "app" and np.allclose(team["blend"], 10.0)
+
+
+def test_out_of_bounds_policy_output_is_refused(tmp_path):
+    D, fr, allc = _frames()
+    allc["champion_blend"] = 999.0
+    out = _out(tmp_path, allc)
+    name, _, rec = policy_run.team_forecast("2026-12-09", out, fr, {"app": True, "champion": True}, D, REPO, sys.executable)
+    assert name == "champion" and "unusable" in rec["fallbacks"][0]

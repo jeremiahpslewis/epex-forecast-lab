@@ -128,6 +128,11 @@ def sources(sp: str = SP) -> dict:
     return out
 
 
+def labels_file(sp: str = SP) -> str:
+    """the source labels of grid_prev_hist (grid_hist.py), archived next to its partitions"""
+    return f"{sp}/dense/grid_prev_hist.sources.json"
+
+
 def partitions(data: str, mutable_from: str) -> list:
     """[(action, dataset, month, encoded frame or None, destination)]; action write / rewrite / same / kept"""
     plan = []
@@ -185,6 +190,10 @@ def restore(data: str, sp: str = SP) -> dict:
             df.to_parquet(dst + ".tmp")
             os.replace(dst + ".tmp", dst)
         done[name] = f"{len(df)} rows {df.index.min()} .. {df.index.max()} from {len(files)} partitions"
+    lab = f"{root}/grid_prev_hist/sources.json"
+    if os.path.exists(lab) and not os.path.exists(labels_file(sp)):
+        with open(lab, "rb") as f, open(labels_file(sp), "wb") as g:
+            g.write(f.read())
     return done
 
 

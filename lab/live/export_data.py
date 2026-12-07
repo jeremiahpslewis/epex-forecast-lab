@@ -297,6 +297,13 @@ def main():
                 if enc is not None:
                     frames.append((enc, dst))
                 plan.append((act, f"{name}[{m}]", dst))
+            lab = weather_archive.labels_file(SP)
+            if os.path.exists(lab):   # the S3/API labels of grid_prev_hist: rewritten as it grows (JSON, no values)
+                dst = f"{data}/{weather_archive.ARCHIVE}/grid_prev_hist/sources.json"
+                check_dest(dst)
+                check_content(lab)
+                same = os.path.exists(dst) and open(dst, "rb").read() == open(lab, "rb").read()
+                plan.append(("same" if same else "copy", lab, dst))
         if a.part in ("scores", "all"):
             for name in sorted(os.listdir(live)):
                 if re.fullmatch(r"score_[a-z]+\.md", name):
@@ -307,8 +314,14 @@ def main():
             check_content(src)
             new = open(src, "rb").read()
             old = open(dst, "rb").read() if os.path.exists(dst) else b""
-            if not new.startswith(old):
-                raise Refused(f"refused: {src} does not extend {dst} (scores.csv is append only)")
+            ext = b",team_blend,policy_id"
+            if old and not new.startswith(old):
+                # the one allowed change of an existing line: the header extended once by the two team columns (2026-12-07)
+                oh, _, orest = old.partition(b"\n")
+                nh, _, nrest = new.partition(b"\n")
+                if not (nh == oh + ext and not oh.endswith(ext) and nrest.startswith(orest)):
+                    raise Refused(f"refused: {src} does not extend {dst} (scores.csv is append only)")
+                print("scores.csv: header extended by team_blend,policy_id (once); every row kept")
             plan.append(("same" if new == old else ("append" if old else "copy"), src, dst))
     except Refused as e:
         sys.exit(str(e))

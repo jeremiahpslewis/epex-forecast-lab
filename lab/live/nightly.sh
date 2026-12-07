@@ -73,7 +73,7 @@ done
 step timeout 300 "$PY" "$LAB/lab/inputs/mosmix_log.py" || log "WARNING: MOSMIX log failed (a missed day is lost)"
 
 # 2) the forecast
-FC=(timeout 1500 "$PY" "$LAB/lab/live/live_forecast.py" --day "$D" --data "$DATA")
+FC=(timeout 1500 "$PY" "$LAB/lab/live/live_forecast.py" --day "$D")
 OUT="$LAB_SP/live/$D"
 if [ "$DRY" = 1 ]; then
     OUT="$LAB_SP/live/dry/$D"

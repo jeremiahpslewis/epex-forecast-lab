@@ -25,10 +25,14 @@ D-2**, and the session runs `lab/live/nightly.sh`. Nothing runs on a local machi
 | `scores.csv` | the data repository, `scores/scores.csv` (seeded once into scratch) | — |
 
 **No prices are persisted anywhere.** The price history is refetched into scratch on every cold start and lives only
-there. **The Open-Meteo HTTP API is not usable at night:** its daily quota (10,000 units, reset 00:00 UTC) is shared on
-the cloud egress IP and is spent by the evening (seen at 16:42 UTC on 2026-12-07). The nightly weather fetch therefore
-goes to Open-Meteo's S3 open-data bucket (`live_fetch.py`'s default `api-then-s3`, logged per store as `s3`), and
-the 540-day weather history cannot be refetched at night: that is why it is kept in the data repository. A rebuild
+there. **Live weather: S3, every night, for every member (owner's decision of 2026-12-07).** The free Open-Meteo HTTP
+API's daily quota (10,000 units, reset 00:00 UTC) is shared on the cloud egress IP and is spent by the evening (seen at
+16:42 UTC on 2026-12-07), and the owner decided against a paid key. So that the source does not flip between API and S3
+depending on who spent the quota, `live_fetch.py` reads the weather from Open-Meteo's S3 open-data bucket every night
+(default `--weather-source s3`, logged as `weather source flag` in the input log and as `s3` per store); the grid
+previous-runs file for the matched shadows comes from S3 as well and is added to the d2 history with an `s3` label
+(`dense/grid_prev_hist.sources.json`). The 540-day weather history cannot be refetched at night: that is why it is kept
+in the data repository. A rebuild
 of that history from the API (`bootstrap_stores.py --parts weather`, `lab/inputs/fetch_vintages.py`) runs right after
 00:00 UTC only.
 
@@ -62,15 +66,24 @@ Steps and budgets (each process at most 20 minutes; the whole cycle well inside 
 If the fetch fails outright: rerun `live_forecast.py --skip-fetch --out DIR` on an earlier snapshot (`DIR` holding
 `stores/` and `fetch_log.json`). See `docs/LIVE.md` for the fallbacks.
 
-## The team forecast and the policy file
+## The team forecast and the policy
 
-The issued `team_forecast_<D>.csv` follows `lab/policy/active.json`, owned by EPEX META, and is read only through
-META's validator `lab/policy/validate.py`, run as a separate process with a 60 s limit (`lab/live/policy_run.py`
-gives the interface). Order: the active policy; else the previous valid policy (`$LAB_SP/policy/last_valid.json`, else the
-newest `forecasts/<D'>/policy_<D'>.json` in the data repository); else the frozen champion (37978d1, rl base),
-which is the policy until META delivers; else the app. Each fallback is logged in the input log and the CSV header.
-The policy used is written as `policy_<D>.json`, hashed in `SHA256SUMS` and exported with the forecast. The champion,
-upstream and naive keep running as frozen comparators whatever the policy does.
+The issued team forecast A is built by EPEX META's code, `lab/policy/apply.team_forecast(all_df, D)` on the night's
+`forecast_<D>_all.csv` (interface: `docs/META_PROCEDURE.md`, last section). The nightly run never reads
+`lab/policy/active.json` itself. `lab/live/policy_run.py` runs META's function in a separate process with a 60 s limit
+and withholds the columns of any run that failed that night. Inside META's code, the resolver takes the active policy,
+else the policy in force from `lab/policy/history/`, else the built-in champion policy, and a window whose components
+are missing falls back to `champion.blend`, then `app.blend`. If the policy process itself fails or returns an unusable
+series, the team forecast is the frozen champion, else the app. `team_forecast_<D>.csv` keeps its layout: `blend` is A,
+`source` is `policy:<policy_id>`, the member columns are the champion's. The input log has a `policy` block
+(`policy_id`, `policy_sha256`, the resolver's provenance, the weights used per window, the fallbacks), and the same
+block plus the policy itself is written as `policy_<D>.json`, hashed in `SHA256SUMS` and exported with the forecast.
+The champion, upstream and naive keep running as frozen comparators whatever the policy does. The run uses the lab's
+`main` as it stands at the start of the cycle (the session checks out and pulls `main` before `nightly.sh`, never
+during it).
+
+Scoring: `score_live.py --part prices` scores `team_forecast_<D>.csv` as well, with the same MAE. The price row of
+`scores.csv` gets `team_blend` and `policy_id` at the end (the header is extended once; existing columns are unchanged).
 
 ## What changed with the midnight gate (harness, `lab/harness/faithful_bt.py`)
 
@@ -93,9 +106,11 @@ upstream and naive keep running as frozen comparators whatever the policy does.
 - `$LAB_SP/venv/bin/python -m pytest tests`
 - the champion backtest of one day at the **old** gate must stay bit-identical:
   `OMP_NUM_THREADS=1 $LAB_SP/tsvenv/bin/python lab/harness/faithful_bt.py --gate noon --days 2026-10-14 --rl-variant base --torch-threads 1 --out DIR`
-  against the stored reference. The reference the fork made (`$LAB_SP/faithful/out_strict`) was lost with the old
-  scratch on 2026-12-07. The reference is now a run of the pinned `lab/upstream/faithful_bt_37978d1.py` on the same
-  rebuilt inputs (same command), and the working-tree `--gate noon` output must equal it array by array.
+  against the stored reference. **The original reference file was lost:** the fork's stored champion backtest
+  (`$LAB_SP/faithful/out_strict`) lived only in the old session's scratch, which is gone since 2026-12-07. The
+  substitute (accepted by the coordinator, 2026-12-07): a run of the pinned `lab/upstream/faithful_bt_37978d1.py` on the
+  same rebuilt inputs is the reference, the working-tree `--gate noon` output must equal it array by array on two runs,
+  and its 2026-10-14 MAE is compared with the recorded figure.
 - `lab/live/nightly.sh --dry-run`.
 
 ## Proxies: why the app's Nord Pool test fails in proxied containers

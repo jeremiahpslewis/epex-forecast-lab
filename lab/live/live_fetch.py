@@ -20,7 +20,10 @@ Also fetched for the matched variant and the log only (not app inputs):
   - Open-Meteo model metadata (last run init / availability) for the models behind the default forecast.
 Writes SP/live/<D>/fetch_log.json. Network goes through the session proxy (aiohttp trust_env).
 
-WEATHER SOURCE (flag --weather-source, or env LIVE_WEATHER_SOURCE so live_forecast.py passes it through; default api):
+WEATHER SOURCE (flag --weather-source, or env LIVE_WEATHER_SOURCE so live_forecast.py passes it through; default s3).
+OWNER DECISION 2026-12-07: S3 is the standing live weather source for every member, every night (no paid Open-Meteo
+key; the free API's daily quota on the shared egress IP is spent by the evening, and the source must not flip between
+API and S3 from night to night). The API modes stay for replays and a future key:
   api         - unchanged: Open-Meteo HTTP API as above;
   api-then-s3 - API primary and fallback host once each; if both fail, the weather is read from Open-Meteo's open-data
                 bucket on AWS S3 (s3_weather.py, run in SP/omvenv; no quota) before keeping the stored forecast;
@@ -66,7 +69,7 @@ META_MODELS = ("dwd_icon_d2", "dwd_icon_eu", "dwd_icon", "ecmwf_ifs025", "ncep_g
 
 OMPY = f"{SP}/omvenv/bin/python"           # venv with omfiles (s3_weather.py); never tsvenv/venv
 HERE = os.path.dirname(os.path.abspath(__file__))
-WEATHER_SOURCE = {"v": os.environ.get("LIVE_WEATHER_SOURCE", "api-then-s3")}
+WEATHER_SOURCE = {"v": os.environ.get("LIVE_WEATHER_SOURCE", "s3")}   # owner decision 2026-12-07: S3 every night
 OUTDIR = {"v": None}
 
 REQUESTS: list[dict] = []        # every HTTP request: url (no secrets are used), host, status, time
@@ -363,7 +366,7 @@ async def fetch_stores(d: date, only=None) -> dict:
 
         pending = []
         for name, cls, region in stores:
-            if api_dead["v"] and WEATHER_SOURCE["v"] == "api-then-s3":
+            if WEATHER_SOURCE["v"] == "s3" or (api_dead["v"] and WEATHER_SOURCE["v"] == "api-then-s3"):   # S3 reads in parallel
                 pending.append((name, cls, region))
                 continue
             await do_store(name, cls, region)
@@ -426,7 +429,7 @@ def main():
                     log["grid_prev_live"] = grid_prev_runs_s3(d, f"{outdir}/grid_prev_live.parquet") | {"api_error": clean_err(e, 200, SP)}
                 except Exception as e2:  # noqa: BLE001
                     log["grid_prev_live"]["s3_error"] = clean_err(e2, 300, SP)
-        # persistent d2 history for the matched/matchedifs boosters (grid_hist.py; API-sourced files only)
+        # persistent d2 history for the matched/matchedifs boosters (grid_hist.py; API and, from 2026-12-07, S3 files, labelled)
         if "error" not in log["grid_prev_live"]:
             try:
                 from grid_hist import accumulate

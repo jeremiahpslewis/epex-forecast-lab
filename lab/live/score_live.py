@@ -10,6 +10,11 @@ prices: after D's auction (~11:45 UTC on D-1). The DE price for D is fetched wit
 rl:     after D has passed (TSO wind/solar/load for D complete, D+1): residual-load MAE / bias (GW) of every RL column
         in the CSV (trees RL per run; base vs matched boosters on live weather) against the published figures.
 Output: markdown to stdout and SP/live/<D>/score_<part>.md; one-line CSV row SP/live/scores.csv (appended).
+Team forecast (2026-12-07, coordinator): the issued team_forecast_<D>.csv is scored as well, with the same MAE, and the
+price row gets two columns at the end, team_blend (its MAE) and policy_id (`policy:<id>` source of the team file, or the
+run it came from on days before the policy file: champion / app). The existing columns and their meaning are unchanged;
+the header line is extended once by ",team_blend,policy_id" (older rows simply lack the two fields; residual-load rows
+stay positional, as before).
 
 usage: tsvenv/bin/python score_live.py --day 2026-11-28 --part prices|rl
 """
@@ -114,6 +119,18 @@ def main():
             mem = " | ".join(f"{m[c]:.3f}" if c in m else "" for c in ("trees", "timestral", "market"))
             lines.append(f"| {run}{tag} | {mem} | {m['blend']:.3f} | {m['blend'] / nmae:.3f} | {dif} |")
         row["naive"] = round(nmae, 4)
+        tfn = f"{out}/team_forecast_{d}.csv"
+        if os.path.exists(tfn):
+            t = pd.read_csv(tfn, comment="#")
+            assert len(t) == len(D) and (pd.to_datetime(t["time_utc"], utc=True).to_numpy() == D.to_numpy()).all()
+            tm = float(np.mean(np.abs(t["blend"].to_numpy(float) - act)))
+            src = str(t["source"].iloc[0]) if "source" in t else ""
+            pid = src.split(":", 1)[1] if src.startswith("policy:") else src
+            dif = f"{tm - champ:+.3f}" if champ is not None else ""
+            lines.append(f"| team (issued; {src}) | | | | {tm:.3f} | {tm / nmae:.3f} | {dif} |")
+            row["team_blend"], row["policy_id"] = round(tm, 4), pid
+        else:
+            lines.append("| team (issued) | missing | | | | | |")
     else:
         g = got.reindex(D)
         if g.isna().any().any():
@@ -136,6 +153,13 @@ def main():
     dry = "DRY RUN" in open(f"{out}/forecast_{d}_all.csv").readline()
     sc = f"{SP}/live/scores{'_dry' if dry else ''}.csv"   # a dry run never reaches the live table
     old = open(sc).read() if os.path.exists(sc) else ""
+    if old and "team_blend" in row:
+        head, rest = old.split("\n", 1)
+        if not head.endswith(",team_blend,policy_id"):   # once: extend the header by the two team columns
+            old = head + ",team_blend,policy_id\n" + rest
+        cols = old.split("\n", 1)[0].split(",")
+        assert set(row) <= set(cols), f"row columns not in the header: {sorted(set(row) - set(cols))}"
+        row = {c: row.get(c, "") for c in cols}   # in header order; a run that is missing tonight stays empty
     atomic_write(sc, old + pd.DataFrame([row]).to_csv(header=not old, index=False))   # append, atomically
 
 
