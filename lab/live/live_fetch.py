@@ -97,7 +97,7 @@ aiohttp.ClientSession = _LoggedSession
 
 def init_env(outdir):
     os.makedirs(LIVE_STORES, exist_ok=True)
-    if not os.listdir(LIVE_STORES):
+    if not os.listdir(LIVE_STORES) and os.path.isdir(SEED):   # a fresh container has no seed: bootstrap_stores.py fills it
         for fn in os.listdir(SEED):
             if fn.endswith(".json.gz"):
                 shutil.copy2(f"{SEED}/{fn}", f"{LIVE_STORES}/{fn}")

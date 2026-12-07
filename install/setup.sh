@@ -11,8 +11,9 @@
 #   - the upstream comparison code (lab/upstream/fetch_upstream.sh, github.com/b3nn0/epexpredictor at 9c0c17c);
 #   - optionally the ENTSO-E key (install/set-entsoe-key.sh; asked only on a terminal, never echoed);
 #   - optionally a checkout of the data repository (EPEX_DATA_REPO_URL);
-#   - the app API service and the timers of the operational cycle (forecast 09:10 UTC, MOSMIX 09:44 UTC, scoring 13:45
-#     Europe/Berlin). The research loop is never run from a timer.
+#   - the app API service. The timers of the old operational cycle (forecast 09:10 UTC, MOSMIX 09:44 UTC, scoring 13:45
+#     Europe/Berlin) are OBSOLETE since 2026-12-07 (midnight cycle in Claude cloud sessions, docs/RUNBOOK.md): their
+#     units are written but not enabled unless EPEX_LEGACY_TIMERS=1. The research loop is never run from a timer.
 #
 # Settings (environment; defaults in brackets):
 #   LAB_SP [/var/lib/epex-forecast-lab]   LAB_USER [epexlab]   API_PORT [8000]
@@ -177,5 +178,12 @@ unit_task score "price score of tomorrow's auction" "*-*-* 13:45:00 Europe/Berli
 
 systemctl daemon-reload
 systemctl enable -q --now epex-forecast-lab-api.service
-systemctl enable -q --now epex-lab-forecast.timer epex-lab-mosmix.timer epex-lab-score.timer
-say "done: API on port $API_PORT; timers: $(systemctl list-timers 'epex-lab-*' --no-legend | wc -l) active"
+# OBSOLETE since 2026-12-07: the lab issues at D-1 00:00 Berlin from a Claude cloud session (lab/live/nightly.sh). The
+# 09:10 UTC timers belong to the old noon gate: the units are written but no longer enabled, and running timers are
+# stopped. (EPEX_LEGACY_TIMERS=1 enables them, for a replay of the old cycle only.)
+if [ "${EPEX_LEGACY_TIMERS:-0}" = "1" ]; then
+    systemctl enable -q --now epex-lab-forecast.timer epex-lab-mosmix.timer epex-lab-score.timer
+else
+    systemctl disable -q --now epex-lab-forecast.timer epex-lab-mosmix.timer epex-lab-score.timer 2>/dev/null || true
+fi
+say "done: API on port $API_PORT; timers: $(systemctl list-timers 'epex-lab-*' --no-legend | wc -l) active (the 09:10 cycle is obsolete; docs/RUNBOOK.md)"

@@ -50,6 +50,8 @@ mkvenv omvenv build_omvenv
 mkvenv venv build_venv
 
 if [ "${1:-}" = "--weights" ]; then
+    # hf_xet downloads from cas-server.xethub.hf.co, which the cloud egress proxy refuses; the plain CDN path works
+    export HF_HUB_DISABLE_XET="${HF_HUB_DISABLE_XET:-1}"
     "$LAB_SP/tsvenv/bin/python" - "$REPO" <<'EOF'
 import sys
 sys.path.insert(0, sys.argv[1])

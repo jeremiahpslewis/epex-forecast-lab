@@ -1,124 +1,107 @@
-# Runbook: daily operation of the lab
+# Runbook: nightly operation of the lab (midnight cycle)
 
-Current commands. `docs/LIVE.md` is the fork's record of how the live forecast came about; where it differs, this file
-wins. Times are UTC unless marked Berlin. The gate is D-1 12:00 Berlin (11:00 UTC in winter, 10:00 UTC in summer).
+Current commands. `docs/LIVE.md` is the record of how the live forecast came about; where it differs, this file wins.
+Times are UTC unless marked Berlin.
 
-## Setup (once per machine)
+**Issue time (owner decision, 2026-12-07).** The forecast for delivery day D is issued at **D-1 00:00 Europe/Berlin**
+(23:00 UTC on D-2 in winter, 22:00 UTC in summer), a 24-48 h horizon. No input published after that moment may be used,
+and the forecast must be pushed before it. Until 2026-12-07 the gate was D-1 12:00 Berlin with a 09:10 UTC run (last
+issued day 2026-12-07); that path is still in the code as `--gate noon` for replays and the bit-identity check.
 
-```
-export LAB_SP=/path/to/persistent/scratch        # outside the checkout; live_forecast.py refuses a path inside it
-lab/setup_env.sh --weights                       # tsvenv, omvenv, venv from lab/env/*.lock.txt; Timestral weights
-lab/upstream/fetch_upstream.sh                   # upstream 9c0c17c (and its LICENSE) into $LAB_SP/upstream
-mkdir -p "$LAB_SP/entsoe" && chmod 700 "$LAB_SP/entsoe"   # optional key file $LAB_SP/entsoe/key, mode 600
-```
+Everything runs in Claude cloud sessions: a scheduled task fires into the EPEX DAILY session at about **23:07 Berlin on
+D-2**, and the session runs `lab/live/nightly.sh`. Nothing runs on a local machine and no systemd timer is in use
+(`install/` is kept for a self-hosted setup, but its 09:10 timers are obsolete).
 
-- **Persistent state.** `$LAB_SP` must survive between runs: it holds the app's stores (about 87 MB, including EPEX
-  prices, which may not go into either repository), the weather archives (`dense/`, `prev_all/`, `prev_d1/`,
-  `ifs_hist/`, `fresh_data/`) and the live snapshots. Use a persistent volume, or sync it from a private bucket before
-  each task and back after it. The producers in `lab/inputs/` can rebuild the archives only as far back as the APIs
-  serve them, and the price history not at all.
-- **Hugging Face cache.** The harness sets `HF_HUB_OFFLINE=1`. The Timestral weights must be in the cache (`HF_HOME`,
-  default `~/.cache/huggingface`) of the user that runs the tasks; `setup_env.sh --weights` fetches them.
-- **Data repository checkout**, for example `$DATA=/path/to/epex-forecast-data`, with push access (deploy key or token
-  set up by the owner). Branch protection on `main` without force-push, set by the owner, is what makes the record
-  tamper-evident (`docs/DESIGN.md` §8).
+## What a fresh container needs, and where it comes from
 
-## The three daily tasks
+| what | source | cold cost (measured 2026-12-07) |
+|---|---|---|
+| `tsvenv`, `omvenv`, `venv` | `lab/setup_env.sh` from `lab/env/*.lock.txt` | 63 s with an empty uv cache |
+| Timestral weights | `lab/setup_env.sh --weights` (sets `HF_HUB_DISABLE_XET=1`: the egress proxy refuses the xet host) | 19 s |
+| upstream 9c0c17c | `lab/upstream/fetch_upstream.sh` | seconds |
+| prices (8 zones), TSO wind/solar/load, THE gas, from 2025-03 | `lab/live/bootstrap_stores.py` (the app's store classes; energy-charts' 31 s spacing) | 717 s cold, a few requests warm |
+| the app's weather stores (8 zones, DE grid) and the grid d2 histories | the data repository, `inputs/weather/` (`lab/live/weather_archive.py restore`) | seconds |
+| the IFS archive and the MOSMIX station map | the data repository, `inputs/ifs/`, `inputs/mosmix/points.json` (same command) | seconds |
+| `scores.csv` | the data repository, `scores/scores.csv` (seeded once into scratch) | — |
 
-All with `export LAB_SP=...` and from the lab checkout. Never run the fork's live pipeline and the lab's on the same
-day on the same scratch: both write `$LAB_SP/live/stores` and `live/<D>/`. (The fork is deleted; this matters only for a
-copy of it.)
+**No prices are persisted anywhere.** The price history is refetched into scratch on every cold start and lives only
+there. **The Open-Meteo HTTP API is not usable at night:** its daily quota (10,000 units, reset 00:00 UTC) is shared on
+the cloud egress IP and is spent by the evening (seen at 16:42 UTC on 2026-12-07). The nightly weather fetch therefore
+goes to Open-Meteo's S3 open-data bucket (`live_fetch.py`'s default `api-then-s3`, logged per store as `s3`), and
+the 540-day weather history cannot be refetched at night: that is why it is kept in the data repository. A rebuild
+of that history from the API (`bootstrap_stores.py --parts weather`, `lab/inputs/fetch_vintages.py`) runs right after
+00:00 UTC only.
 
-### 1. Forecast, D-1 09:10 UTC (machine otherwise idle until about 09:45; no heavy CPU 09:00-09:50)
+The ENTSO-E key is not needed by any nightly step (the live run, the harness and the scorers remove the variable).
 
-```
-D=$(date -u -d tomorrow +%F)
-timeout 1500 $LAB_SP/tsvenv/bin/python lab/live/live_forecast.py --day $D
-```
-
-- Output `$LAB_SP/live/$D/` (CSVs, input log, `SHA256SUMS`) and the note `docs/live/$D.md` in the checkout (never
-  overwritten; a second note is written as `$D_2.md` and reported).
-- About 7 minutes on an idle machine; the fetch alone can take up to about 11 minutes when Open-Meteo throttles.
-- `timeout` sends SIGTERM: the script kills its children's process groups and releases its lock.
-- If the fetch fails outright: rerun with `--skip-fetch --out DIR` on an earlier snapshot (`DIR` holding `stores/` and
-  `fetch_log.json` from an earlier `live_fetch.py`). See `docs/LIVE.md` for the fallbacks.
-
-**Pre-gate push (part of the forecast task, right after it, well before the gate):**
+## The nightly cycle (`lab/live/nightly.sh`)
 
 ```
-$LAB_SP/tsvenv/bin/python lab/live/export_data.py --day $D --data $DATA --part forecast --commit
-git -C $DATA push
-git add docs/live/$D.md && git commit -m "Live D=$D issued (hashes only)" && git push
+export LAB_SP=/tmp/lab_sp EPEX_DATA_DIR=/home/user/epex-forecast-data
+lab/live/nightly.sh              # D = Berlin date at the coming 00:00 Berlin + 1
+lab/live/nightly.sh --dry-run    # everything, but nothing pushed (forecast in $LAB_SP/live/dry/<D>, export to a clone)
 ```
 
-`export_data.py` copies exactly the files named in `SHA256SUMS` (checked with `sha256sum -c` before and after), the
-issue day's MOSMIX files and the IFS partitions, by allow-list only, and refuses prices, stores, npz, logs, credential
-text and symlinks. A forecast whose push lands after the gate is still issued, but the record must say it was not
-pre-gate.
+Steps and budgets (each process at most 20 minutes; the whole cycle well inside an hour):
 
-### 2. MOSMIX log, about 09:44 UTC
+1. **Prepare** (cold: ~15 min, warm: ~1 min): environments if missing, data repository `pull --ff-only`, restore of the
+   weather history and IFS archive, `bootstrap_stores.py --parts prices,generation,gas`, `mosmix_log.py`.
+2. **Forecast** (~10 min): `timeout 1500 live_forecast.py --day D`. Hard stops: shadows (`matched`, `matchedifs`,
+   upstream) at gate − 15 min, the team members (app, champion) at gate − 8 min, so a late start still issues.
+3. **Issue before the gate**: `export_data.py --part forecast --commit`, push the data repository to `main`, then commit
+   `docs/live/<D>.md` to the lab's `main` and push. The script logs whether the export landed before the deadline. A
+   forecast pushed after it is still issued, but its record must say so (the evening's summary and the note).
+4. **Score** (after the issue): prices of D-1 (`score_live.py --part prices`; D-1's auction cleared at noon today) and
+   the residual load of today's date (`--part rl`; its TSO day-ahead figures are complete). Exports `--part scores`
+   only (`scores/<D>/`, `scores/scores.csv`, append only); never `forecasts/`.
+5. **Evaluate**: `eval_day.py --day <D-1>` prints MAE by window (00-06, 06-10, 10-16, 16-21, 21-24 local) for team,
+   champion, upstream, naive and the shadows, the champion's residual-load error, and the rolling 7- and 28-day means.
+   The session writes `docs/live/eval_<D-1>.md` and one line of `docs/SCOREBOARD.md` from it, in prose, and sends the
+   coordinator a short summary. The model and the policy are not changed here (that is EPEX META's job).
 
-```
-$LAB_SP/tsvenv/bin/python lab/inputs/mosmix_log.py
-```
+If the fetch fails outright: rerun `live_forecast.py --skip-fetch --out DIR` on an earlier snapshot (`DIR` holding
+`stores/` and `fetch_log.json`). See `docs/LIVE.md` for the fallbacks.
 
-Bright Sky keeps no past forecasts; a missed day is lost. Its file goes to the data repository with the next forecast
-export (or run `export_data.py --part forecast` again: issued files are skipped as unchanged).
+## The team forecast and the policy file
 
-### 3. Scoring, 13:45 Berlin (after D's auction results are published)
+The issued `team_forecast_<D>.csv` follows `lab/policy/active.json`, owned by EPEX META, and is read only through
+META's validator `lab/policy/validate.py`, run as a separate process with a 60 s limit (`lab/live/policy_run.py`
+gives the interface). Order: the active policy; else the previous valid policy (`$LAB_SP/policy/last_valid.json`, else the
+newest `forecasts/<D'>/policy_<D'>.json` in the data repository); else the frozen champion (37978d1, rl base),
+which is the policy until META delivers; else the app. Each fallback is logged in the input log and the CSV header.
+The policy used is written as `policy_<D>.json`, hashed in `SHA256SUMS` and exported with the forecast. The champion,
+upstream and naive keep running as frozen comparators whatever the policy does.
 
-```
-$LAB_SP/tsvenv/bin/python lab/live/score_live.py --day $D --part prices        # prices of D (today's auction)
-$LAB_SP/tsvenv/bin/python lab/live/export_data.py --day $D --data $DATA --part scores --commit
-git -C $DATA push
-```
+## What changed with the midnight gate (harness, `lab/harness/faithful_bt.py`)
 
-The residual-load score of a day D needs the TSO day-ahead figures for all of D, which are complete on the morning of
-D; the fork ran it right after the forecast task (for example D = 2026-12-02 at 09:28 UTC on 12-02):
+- `--gate midnight|noon` (env `FAITHFUL_GATE`, default `midnight`): the gate is D-1 00:00 Berlin (DST-aware,
+  `gate_of`). With `noon` the code path and the npz meta are those of 37978d1.
+- Prices, TSO figures and gas are still cut at D-1 23:45 local: D-1's auction clears at noon on D-2, D-1's TSO day-ahead
+  figures are published on D-2, and THE serves gas day D-1 ("tomorrow") on the afternoon of D-2 (seen 16:44 UTC on
+  2026-12-07 for gas day 12-08). The live run logs `gas_day_D-1_present` and aborts if D-1's TSO figures are incomplete,
+  so each night adds evidence for the cut.
+- Weather: archive up to the gate, previous-runs vintages after it. With the strict rule the slots of D move from
+  d1/d2 to d2/d3. The `d1` policy counts days from `run_day_of(D)` = D-2. Leak checks, the IFS publication limit and the
+  correction windows read the gate.
+- The published-load variants (`published`, `matchedpub`) are refused at the midnight gate: D's TSO load appears on the
+  morning of D-1.
+- `upstream_bt.py`: backtests at the midnight gate use the working-tree harness and need `UPSTREAM_CHAMP_DIR` (the
+  champion's midnight npz); `FAITHFUL_GATE=noon` keeps the pinned 37978d1 harness.
 
-```
-T=$(date -u +%F)
-$LAB_SP/tsvenv/bin/python lab/live/score_live.py --day $T --part rl
-$LAB_SP/tsvenv/bin/python lab/live/export_data.py --day $T --data $DATA --part scores --commit && git -C $DATA push
-```
+## Checks after any change to `lab/` or `predictor/`
 
-The scoring steps commit scores only (`scores/<D>/`, `scores/scores.csv`, which is append only); they never touch
-`forecasts/`.
-
-## Cutover rehearsal (before the lab takes over a live day)
-
-A dry run on a copy of an issued snapshot must reproduce the issued files:
-
-```
-mkdir -p /tmp/rehearsal && cp -a $LAB_SP/live/<D>/{stores,fetch_log.json,grid_prev_live.parquet} /tmp/rehearsal/
-$LAB_SP/tsvenv/bin/python lab/live/live_forecast.py --day <D> --skip-fetch --dry-run --no-matchedifs --out /tmp/rehearsal
-# compare data rows (not the '#' header lines) of forecast_<D>_{champion,matched,upstream}.csv and team_forecast_<D>.csv
-# with the issued ones; the app depends on the wall clock (training window now - 540 d) and is compared within the
-# same quarter hour only. Delete docs/live/dry_<D>.md afterwards.
-```
-
-`--no-matchedifs` keeps the dry run off the network: the IFS step tops up `$LAB_SP/ifs_hist` even with `--skip-fetch`.
-For `matchedifs`, run the harness alone with `FAITHFUL_LIVE=1 FAITHFUL_LIVE_DIR=<snapshot with ifs_live.parquet/json>`
-and `FAITHFUL_IFS_HIST=<frozen copy of ifs_hist>`.
+- `$LAB_SP/venv/bin/python -m pytest tests`
+- the champion backtest of one day at the **old** gate must stay bit-identical:
+  `OMP_NUM_THREADS=1 $LAB_SP/tsvenv/bin/python lab/harness/faithful_bt.py --gate noon --days 2026-10-14 --rl-variant base --torch-threads 1 --out DIR`
+  against the stored reference. The reference the fork made (`$LAB_SP/faithful/out_strict`) was lost with the old
+  scratch on 2026-12-07. The reference is now a run of the pinned `lab/upstream/faithful_bt_37978d1.py` on the same
+  rebuilt inputs (same command), and the working-tree `--gate noon` output must equal it array by array.
+- `lab/live/nightly.sh --dry-run`.
 
 ## Proxies: why the app's Nord Pool test fails in proxied containers
 
 The app's stores use `aiohttp.ClientSession()`, and aiohttp ignores `HTTPS_PROXY` unless the session is created with
 `trust_env=True`. The app does not set it. In a container that reaches the internet only through a proxy, every request
 of the app itself fails; the Nord Pool integration test (`tests/test_pricestore.py::TestPriceStoreNordPoolIntegration`)
-is where this shows, because it is the only live network test.
-
-The live pipeline is not affected for a different reason than the host: `lab/live/live_fetch.py` and
-`lab/live/score_live.py` replace `aiohttp.ClientSession` with a subclass that sets `trust_env=True` before they import
-the app, so the app's own store classes (energy-charts prices and TSO figures, THE gas, Open-Meteo) go through the proxy
-when called from them. Their `urllib` requests (previous-runs API, Bright Sky, model metadata) honour `HTTPS_PROXY`
-natively. `app_run.py` and the harness run offline on the fetched snapshot. To run the Nord Pool test behind a proxy,
-start pytest through a wrapper that sets `trust_env=True` on `aiohttp.ClientSession.__init__`.
-
-## Checks after any change to `lab/` or `predictor/`
-
-- `$LAB_SP/venv/bin/python -m pytest tests`
-- the champion backtest of one day must stay bit-identical:
-  `OMP_NUM_THREADS=1 $LAB_SP/tsvenv/bin/python lab/harness/faithful_bt.py --days 2026-10-14 --rl-variant base --torch-threads 1 --out DIR`
-  (always pass `--out`; the default directory is the stored champion backtest)
-- the cutover rehearsal above.
+is where this shows. `live_fetch.py`, `score_live.py` and `bootstrap_stores.py` replace `aiohttp.ClientSession` with a
+subclass that sets `trust_env=True` before they import the app; their `urllib` requests honour `HTTPS_PROXY` natively.

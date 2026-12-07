@@ -58,12 +58,20 @@ import pandas as pd
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))   # lab checkout root
 SP = os.path.realpath(os.environ.get("LAB_SP", os.path.join(REPO, "scratch")))   # scratch: venvs, stores, outputs (README, LAB_SP)
 LIVE = os.environ.get("FAITHFUL_LIVE", "") == "1"
-# backtest: the harness pinned at 37978d1; live: the working-tree harness (the only one with the FAITHFUL_LIVE path)
-SNAP = (f"{REPO}/lab/harness/faithful_bt.py" if LIVE
+# FAITHFUL_GATE (2026-12-07): the issue time, read by the working-tree harness (default midnight = D-1 00:00 Berlin).
+# The pinned 37978d1 harness knows the noon gate only, so it stages the noon backtest (FAITHFUL_GATE=noon) as before;
+# live runs and every midnight backtest use the working-tree harness, whose noon path is bit-identical to 37978d1.
+GATE = os.environ.get("FAITHFUL_GATE", "midnight")
+assert GATE in ("midnight", "noon"), "FAITHFUL_GATE must be midnight or noon"
+SNAP = (f"{REPO}/lab/harness/faithful_bt.py" if LIVE or GATE != "noon"
         else f"{REPO}/lab/upstream/faithful_bt_37978d1.py")   # pin: 37978d1 copy, path header only changed
 UPKG = f"{SP}/team/E/upstream/pkg"
 FRESH = os.environ.get("FAITHFUL_FRESH", "") == "1"
-CHAMP = f"{SP}/faithful/out_fresh_strict" if FRESH else f"{SP}/faithful/out_strict"
+# the champion npz the backtest staging is checked against: UPSTREAM_CHAMP_DIR (required at the midnight gate, where no
+# stored backtest has a fixed place), else the stored noon backtest
+CHAMP = os.environ.get("UPSTREAM_CHAMP_DIR") or (f"{SP}/faithful/out_fresh_strict" if FRESH else f"{SP}/faithful/out_strict")
+assert LIVE or GATE == "noon" or os.environ.get("UPSTREAM_CHAMP_DIR"), \
+    "a midnight-gate backtest needs UPSTREAM_CHAMP_DIR = the champion's midnight backtest npz directory"
 # UPSTREAM_GAS=bnetza (sensitivity only, not the headline): upstream's own gas source, the BNetzA page (THE Future M+1),
 # parsed by upstream's own GasPriceStore code from a snapshot fetched 2026-12-01 (SP/team/E/upstream/bna/; the 1205
 # values it shares with a 2026-11-12 snapshot are identical, so the series is not revised). Fetched after the fact, so
@@ -265,7 +273,8 @@ class Upstream:
         mine = json.loads(json.dumps(info["weather"], default=str))   # same key types as the stored meta
         same_w = set(cmeta["weather"]) == set(mine) and all(cmeta["weather"][z] == mine[z] for z in cmeta["weather"])
         assert same_w, "weather staging stats != champion npz"
-        info |= {"gas_source": GAS, "upstream_commit": "9c0c17c", "harness": "faithful_bt.py@37978d1", "training_days": UP_TRAINING_DAYS,
+        info |= {"gas_source": GAS, "upstream_commit": "9c0c17c", "training_days": UP_TRAINING_DAYS,
+                 "harness": "faithful_bt.py@37978d1" if GATE == "noon" else f"working tree {SNAP} (FAITHFUL_GATE={GATE})",
                  "train_rows_stage2": int(len(stage2.traindata)), "train_first": str(stage2.traindata.index.min()),
                  "train_last": str(stage2.traindata.index.max()), "n_features": int(feats.shape[1]),
                  "features": list(feats.columns), "weather_stats_equal_champion": bool(same_w),

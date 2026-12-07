@@ -5,8 +5,12 @@ priceapi.BaseModelCoordinator / RegionPriceManager build them, the residual load
 Timestral on the price, the slim market route and TimestralBlend.blend, exactly as RegionPriceManager calls it.
 
 Per target local delivery day D:
-  gate   = D-1 12:00 Europe/Berlin (day-ahead auction gate)
-  cutoff = D-1 23:45 local, the last quarter hour with a known price (prices of D-1 are known at the gate)
+  gate   = the issue time, i.e. the information set (--gate, env FAITHFUL_GATE):
+             midnight (default since 2026-12-07): D-1 00:00 Europe/Berlin, the lab's issue time from then on;
+             noon: D-1 12:00 Europe/Berlin (the day-ahead auction gate), the lab's gate until 2026-12-07. --gate noon
+                   reproduces the old code path exactly (the champion bit-identity check of docs/RUNBOOK.md).
+  cutoff = D-1 23:45 local, the last quarter hour with a known price (prices of D-1 clear at noon on D-2, so they are
+           known at either gate; the TSO day-ahead figures of D-1 and THE's gas day D-1 are published on D-2 as well)
   * prices (8 zones), gas and the TSO generation forecasts are physically cut after the cutoff in the working copy
     AND hidden by set_horizon_cutoff;
   * the weather (8 zones' weather_v2 + DE gridweather_v1) from the gate onward is DELETED and replaced by Open-Meteo
@@ -15,7 +19,7 @@ Per target local delivery day D:
   * Timestral + market route are run and blended as the app does.
 One .npz per day in OUT (resumable), plus a log line with the runtime.
 
-usage: tsvenv/bin/python faithful_bt.py --days 2026-09-08,2026-10-26 [--vintage strict|d1] [--latency 6] [--out DIR]
+usage: tsvenv/bin/python faithful_bt.py --days 2026-09-08,2026-10-26 [--gate midnight|noon] [--vintage strict|d1] [--latency 6] [--out DIR]
        tsvenv/bin/python faithful_bt.py --start 2026-09-08 --end 2026-11-08 ...
 """
 import argparse
@@ -54,6 +58,12 @@ if LIVE:
     SOURCE_STORES = WORK = f"{LIVE_DIR}/stores"
 TZ = ZoneInfo("Europe/Berlin")
 SLOT = pd.Timedelta(minutes=15)
+# The issue time (owner decision 2026-12-07): "midnight" = D-1 00:00 Berlin, "noon" = D-1 12:00 Berlin (the old gate).
+# Everything gate-dependent below (weather archive vs vintages, wanted_k, the leak checks, the IFS publication limit,
+# the correction windows) reads it through gate_of() / run_day_of(); with "noon" the code path is the one of 37978d1.
+GATES = ("midnight", "noon")
+GATE_KIND = os.environ.get("FAITHFUL_GATE", "midnight")
+assert GATE_KIND in GATES, f"FAITHFUL_GATE must be one of {GATES}"
 STORE_FILES = ("prices_v3_", "gasprices_the_v1_", "weather_v2_", "gridweather_v1_", "generation_v1_")
 # hourly radiation is the mean of the preceding hour, the 15-minute one of the preceding quarter hour
 IRRADIANCE_SHIFT = pd.Timedelta(minutes=-22.5)
@@ -229,10 +239,19 @@ def live_grid_prev() -> pd.DataFrame | None:
         return None
 
 
+def _read_live_optional(fn: str) -> pd.DataFrame:
+    """live mode in a fresh container (2026-12-07): a static archive file the old scratch held may be absent; live it
+    only fills history, so it is read as empty (and logged). A backtest still requires every file (read as before)."""
+    if LIVE and not os.path.exists(fn):
+        log.warning(f"{fn} absent: read as empty (live mode)")
+        return pd.DataFrame(index=pd.DatetimeIndex([], tz="UTC"))
+    return pd.read_parquet(fn)
+
+
 def load_d2_history() -> pd.DataFrame:
-    h = pd.read_parquet(D2_HIST)
+    h = _read_live_optional(D2_HIST)
     if FRESH or LIVE:
-        h = h.combine_first(pd.read_parquet(f"{FRESH_DIR}/grid_prev.parquet"))
+        h = h.combine_first(_read_live_optional(f"{FRESH_DIR}/grid_prev.parquet"))
     if LIVE and os.path.exists(D2_HIST_LIVE):     # accumulated mornings (lab/live/grid_hist.py): fills gaps only
         h = h.combine_first(pd.read_parquet(D2_HIST_LIVE))
     if LIVE and live_grid_prev() is not None:   # the morning's previous-runs fetch first
@@ -596,9 +615,9 @@ def load_vintages() -> dict:
                 if len(part.columns):
                     frames[k] = part if VEXTRA_ONLY else frames[k].combine_first(part)
         out[zone] = frames
-    dense = pd.read_parquet(f"{SP}/dense/prev.parquet")
+    dense = _read_live_optional(f"{SP}/dense/prev.parquet")
     if FRESH or LIVE:
-        dense = dense.combine_first(pd.read_parquet(f"{FRESH_DIR}/grid_prev.parquet"))
+        dense = dense.combine_first(_read_live_optional(f"{FRESH_DIR}/grid_prev.parquet"))
     if LIVE and live_grid_prev() is not None:
         dense = live_grid_prev().combine_first(dense)
     if VEXTRA and os.path.exists(f"{VEXTRA}/grid_prev.parquet"):
@@ -617,8 +636,23 @@ def check_grid_points(region):
     assert [tuple(map(float, p)) for p in pts] == [tuple(map(float, p)) for p in mine], "dense grid order != region"
 
 
+def gate_of(d: date, kind: str | None = None) -> pd.Timestamp:
+    """the issue time for delivery day D in UTC: D-1 00:00 Berlin (midnight) or D-1 12:00 Berlin (noon), DST-aware"""
+    kind = kind or GATE_KIND
+    hour = {"midnight": 0, "noon": 12}[kind]
+    return pd.Timestamp(datetime.combine(d - timedelta(days=1), datetime.min.time(), tzinfo=TZ).replace(hour=hour)).tz_convert("UTC")
+
+
+def run_day_of(d: date, kind: str | None = None) -> date:
+    """the local day whose forecasts are the newest a run at the gate can have made in full (the `d1` vintage policy
+    counts days from it): D-1 for the noon gate (a morning run), D-2 for the midnight gate"""
+    kind = kind or GATE_KIND
+    return d - timedelta(days={"midnight": 2, "noon": 1}[kind])
+
+
 def wanted_k(index: pd.DatetimeIndex, gate: pd.Timestamp, policy: str, latency: pd.Timedelta, day_m1: date) -> np.ndarray:
-    """Vintage (previous_day k) per timestamp. previous_dayk = forecast made 24h*k before valid time."""
+    """Vintage (previous_day k) per timestamp. previous_dayk = forecast made 24h*k before valid time.
+    strict: from the gate; d1: whole local days after day_m1 (run_day_of(D): D-1 at the noon gate, D-2 at midnight)."""
     if policy == "strict":
         # the run made 24h*k before t must have been out at the gate: t - 24h*k <= gate - latency
         lead = np.asarray((index - gate + latency) / pd.Timedelta(hours=24), dtype=float)
@@ -694,10 +728,13 @@ class Harness:
 
     def stage_day(self, d: date):
         a = self.args
-        gate = pd.Timestamp(datetime.combine(d - timedelta(days=1), datetime.min.time(), tzinfo=TZ).replace(hour=12)).tz_convert("UTC")
+        gate = gate_of(d)
         cutoff = day_index(d)[0] - SLOT
+        rday = run_day_of(d)
         last_needed = day_index(d + timedelta(days=2))[-1]        # end of D+2
         info = {"gate": str(gate), "cutoff": str(cutoff), "weather": {}}
+        if GATE_KIND != "noon":   # the noon path writes exactly the meta of 37978d1
+            info["gate_kind"] = GATE_KIND
         for name, p in self.bases.items():
             for s in (p.pricestore, p.gasstore):
                 s.data = self.orig[id(s)].loc[:cutoff] if len(self.orig[id(s)]) else self.orig[id(s)]
@@ -706,7 +743,7 @@ class Harness:
             # weather: archive up to just before the gate, vintages from the gate to the end of D+2, nothing after
             w = p.weatherstore
             idx = pd.date_range(gate, last_needed, freq="15min")
-            ks = wanted_k(idx, gate, a.vintage, pd.Timedelta(hours=a.latency), d - timedelta(days=1))
+            ks = wanted_k(idx, gate, a.vintage, pd.Timedelta(hours=a.latency), rday)
             if LIVE:   # the store as fetched: archive, then the latest forecast (the app's view); nothing replaced
                 new = self.orig[id(w)].reindex(idx)
                 st = {"live": True, "store_last": str(self.orig[id(w)].index.max()),
@@ -725,7 +762,7 @@ class Harness:
         gen.data = self.orig[id(gen)].loc[:cutoff]
         gen.known_source_horizon = gen.source_horizon_revalitation_ts = None
         hidx = pd.date_range(gate.ceil("1h"), last_needed.floor("1h"), freq="1h")
-        hks = wanted_k(hidx, gate, a.vintage, pd.Timedelta(hours=a.latency), d - timedelta(days=1))
+        hks = wanted_k(hidx, gate, a.vintage, pd.Timedelta(hours=a.latency), rday)
         if LIVE:
             new = self.orig[id(gw)].reindex(hidx)
             st = {"live": True, "store_last": str(self.orig[id(gw)].index.max()),
@@ -740,7 +777,7 @@ class Harness:
         self.grid_new = new
         # residual-load variant state for this day
         RLV.cutoff, RLV.gate, RLV.latency, RLV.policy = cutoff, gate, pd.Timedelta(hours=a.latency), a.vintage
-        RLV.day_m1, RLV.grid_new, RLV.cache, RLV.info = d - timedelta(days=1), new, {}, {}
+        RLV.day_m1, RLV.grid_new, RLV.cache, RLV.info = rday, new, {}, {}
         RLV.grid_d1 = self.vint["GRID"][1]
         RLV.pub_load = None
         if RLV.variant == "matchedifs":
@@ -989,6 +1026,8 @@ async def main():
     ap.add_argument("--days")
     ap.add_argument("--start", default="2026-09-08")
     ap.add_argument("--end", default="2026-11-08")
+    ap.add_argument("--gate", choices=GATES, default=GATE_KIND,
+                    help="issue time: midnight = D-1 00:00 Berlin (default, env FAITHFUL_GATE), noon = D-1 12:00 Berlin (old gate)")
     ap.add_argument("--vintage", choices=("strict", "d1"), default="strict")
     ap.add_argument("--latency", type=float, default=6.0, help="hours between a model run's nominal time and its availability")
     ap.add_argument("--out")
@@ -997,6 +1036,8 @@ async def main():
     ap.add_argument("--torch-threads", type=int, default=0, help="0 = torch default; lower it on a contended machine")
     ap.add_argument("--vintage-extra", help="directory of extra previous-runs vintages (= FAITHFUL_VINTAGE_EXTRA)")
     a = ap.parse_args()
+    global GATE_KIND
+    GATE_KIND = a.gate
     if a.vintage_extra:
         global VEXTRA
         VEXTRA = a.vintage_extra
@@ -1007,7 +1048,11 @@ async def main():
         ap.error("--out is required for every non-base variant and with FAITHFUL_FRESH=1 (the default path ignores FRESH)")
     if a.rl_variant in PUB_VARIANTS and not PUB_LOAD_AT_GATE:
         ap.error(f"{a.rl_variant} is disabled: PUB_LOAD_AT_GATE is False (D's TSO load not shown to be out by the gate)")
-    a.out = a.out or (f"{SP}/faithful/out_{a.vintage}" + ("" if a.latency == 6.0 else f"_lat{a.latency:g}"))
+    if a.rl_variant in PUB_VARIANTS and a.gate != "noon":
+        ap.error(f"{a.rl_variant} needs D's TSO load as published at the gate: energy-charts serves it on the morning of D-1, "
+                 "after the midnight issue time (use --gate noon)")
+    a.out = a.out or (f"{SP}/faithful/out_{a.vintage}" + ("" if a.latency == 6.0 else f"_lat{a.latency:g}")
+                      + ("" if a.gate == "noon" else f"_{a.gate}"))
     RLV.variant = a.rl_variant
     if a.rl_variant in MATCHED_VARIANTS:
         RLV.d2 = load_d2_history()

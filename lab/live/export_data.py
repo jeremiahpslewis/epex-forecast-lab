@@ -2,12 +2,21 @@
 
 Parts (--part, default all):
   forecast  pre-gate, right after the live run (docs/RUNBOOK.md: push before the gate):
-              forecasts/<D>/   exactly the files named in $LAB_SP/live/<D>/SHA256SUMS, plus SHA256SUMS
+              forecasts/<D>/   exactly the files named in $LAB_SP/live/<D>/SHA256SUMS (forecasts, input log, and from
+                               2026-12-07 the policy record policy_<D>.json), plus SHA256SUMS
                                (sha256sum -c in the source before and in the destination after copying)
-              inputs/mosmix/   $LAB_SP/mosmix/<D-1>_<HHMM>Z.parquet (the MOSMIX fetches of the issue day), points*.json
+              inputs/mosmix/   $LAB_SP/mosmix/<issue day>_<HHMM>Z.parquet (the MOSMIX fetches of the issue day, the UTC
+                               date of the gate: D-2 for the midnight gate, D-1 for the noon gate), points*.json
               inputs/ifs/      $LAB_SP/ifs_hist as monthly partitions: vint/<YYYY-MM>.parquet, init/<YYYY-MM>.parquet
                                (by the UTC month of the hourly index), and runs.parquet. A partition is rewritten only
                                if its content changed, so a daily export touches the trailing month(s) only.
+  weather   (midnight cycle, 2026-12-07) the weather history the nightly run cannot refetch in time, by
+              lab/live/weather_archive.py: inputs/weather/<dataset>/<YYYY-MM>.parquet for the app's zone and grid weather
+              stores (settled rows only) and the grid d2 histories. The sources are named by an explicit pattern
+              (weather_v2_<zone>.json.gz, gridweather_v1_DE_LU.json.gz in $LAB_SP/live/stores; dense/hist.parquet,
+              dense/grid_prev_hist.parquet), every column must be a weather variable, and the stores directory is
+              entered for these names only: the rule against a path component named stores still holds for
+              every other part. Months before the previous one are append only.
   scores    after scoring (prices on D-1 afternoon, residual load on D+1):
               scores/<D>/      $LAB_SP/live/<D>/score_*.md
               scores/scores.csv  $LAB_SP/live/scores.csv; the new file must extend the stored one (append only)
@@ -32,6 +41,7 @@ usage: LAB_SP=... $LAB_SP/tsvenv/bin/python lab/live/export_data.py --day D --da
 import argparse
 import fnmatch
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -43,6 +53,7 @@ import numpy as np
 import pandas as pd
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))   # lab checkout root
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 SP = os.path.realpath(os.environ.get("LAB_SP", os.path.join(REPO, "scratch")))   # scratch: venvs, stores, outputs (README, LAB_SP)
 TZ = ZoneInfo("Europe/Berlin")
 DENY_BASENAMES = ("price*", "*.npz", "*.gz", "*.log", "run_*")
@@ -78,7 +89,7 @@ def sha256(path):
 
 
 def read_sums(fn: str, d: str) -> dict:
-    ok_name = re.compile(rf"^(team_forecast_{d}\.csv|forecast_{d}_[a-z0-9]+\.csv|input_log_{d}\.(md|json))$")
+    ok_name = re.compile(rf"^(team_forecast_{d}\.csv|forecast_{d}_[a-z0-9]+\.csv|input_log_{d}\.(md|json)|policy_{d}\.json)$")
     sums = {}
     for line in open(fn):
         m = re.fullmatch(r"([0-9a-f]{64})  (\S+)\n?", line)
@@ -87,7 +98,7 @@ def read_sums(fn: str, d: str) -> dict:
         h, name = m.groups()
         check_allowed(name)
         if not ok_name.match(name):
-            raise Refused(f"refused: {name} (named in {fn}) is not a forecast, team forecast or input log of {d}")
+            raise Refused(f"refused: {name} (named in {fn}) is not a forecast, team forecast, input log or policy record of {d}")
         sums[name] = h
     if not sums:
         raise Refused(f"refused: {fn} names no files")
@@ -155,6 +166,16 @@ def place(src: str, dst: str, plan: list):
 def day_index(d: date) -> pd.DatetimeIndex:
     s = pd.Timestamp(datetime(d.year, d.month, d.day, tzinfo=TZ))
     return pd.date_range(s, s + pd.Timedelta(days=1), freq="15min", inclusive="left").tz_convert("UTC")
+
+
+def issue_day(d: date, live: str) -> date:
+    """the UTC date of the run's gate: D-1 for the noon gate (until 2026-12-07), D-2 for the midnight gate (D-1 00:00
+    Berlin is 23:00 or 22:00 UTC on D-2); read from the input log, noon if it names none (days issued before the change)"""
+    try:
+        kind = json.load(open(f"{live}/input_log_{d}.json")).get("gate_kind", "noon")
+    except (OSError, ValueError):
+        kind = "noon"
+    return d - timedelta(days=2 if kind == "midnight" else 1)
 
 
 def no_prices_check(d: date, live: str, names):
@@ -241,7 +262,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--day", required=True)
     ap.add_argument("--data", required=True, help="checkout of epex-forecast-data")
-    ap.add_argument("--part", choices=("forecast", "scores", "all"), default="all")
+    ap.add_argument("--part", choices=("forecast", "scores", "weather", "all"), default="all",
+                    help="all = forecast and scores (weather is exported on its own)")
     ap.add_argument("--commit", action="store_true", help="git add + commit exactly the written paths (no push)")
     ap.add_argument("--dry-run", action="store_true", help="only print what would be copied")
     a = ap.parse_args()
@@ -260,13 +282,21 @@ def main():
             no_prices_check(d, live, sums)
             for name in [*sums, "SHA256SUMS"]:
                 place(f"{live}/{name}", f"{data}/forecasts/{ds}/{name}", plan)
-            issue = (d - timedelta(days=1)).isoformat()
+            issue = issue_day(d, live).isoformat()
             mos = f"{SP}/mosmix"
             for name in sorted(os.listdir(mos)) if os.path.isdir(mos) else []:
                 if re.fullmatch(rf"{issue}_\d{{4}}Z\.parquet", name) or re.fullmatch(r"points(_v\d+)?\.json", name):
                     place(f"{mos}/{name}", f"{data}/inputs/mosmix/{name}", plan)
             if os.path.isdir(f"{SP}/ifs_hist"):
                 frames = ifs_partitions(f"{SP}/ifs_hist", data, plan, mutable_from=issue[:7])
+        if a.part == "weather":
+            import weather_archive
+            for act, name, m, enc, dst in weather_archive.partitions(data, mutable_from=(d - timedelta(days=40)).strftime("%Y-%m")):
+                check_allowed(dst, data)
+                check_dest(dst)
+                if enc is not None:
+                    frames.append((enc, dst))
+                plan.append((act, f"{name}[{m}]", dst))
         if a.part in ("scores", "all"):
             for name in sorted(os.listdir(live)):
                 if re.fullmatch(r"score_[a-z]+\.md", name):
@@ -299,6 +329,7 @@ def main():
         print("dry run: nothing written")
         return
     for df, dst in frames:
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
         df.to_parquet(dst)
         back = pd.read_parquet(dst)
         pd.testing.assert_frame_equal(back, df, check_freq=False)   # round trip

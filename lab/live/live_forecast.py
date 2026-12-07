@@ -1,6 +1,10 @@
-"""Live DE day-ahead forecast for delivery day D, issued on the morning of D-1 before the 12:00 Berlin gate (team E).
+"""Live DE day-ahead forecast for delivery day D, issued before D-1 00:00 Europe/Berlin (the midnight issue time, owner
+decision 2026-12-07; until then the gate was D-1 12:00 Berlin, still available as --gate noon for replays).
 
-Steps (all on this machine, ~10-15 min, see team/E/LIVE.md):
+The "gate" below is the issue time: no input published after it may be used, and the forecast must be pushed before it
+(docs/RUNBOOK.md). The run starts about 50 minutes before it (scheduled task at ~23:07 Berlin on D-2).
+
+Steps (all on this machine, ~10-15 min, see docs/LIVE.md):
  1. live_fetch.py: the app's store classes bring SP/live/stores up to date (prices, gas, TSO figures, latest weather
     forecast from api.open-meteo.com with a logged fallback host) and snapshot them to OUT/stores; plus the grid
     previous-runs d1/d2 the matched variant needs, model-run metadata and what energy-charts serves for D.
@@ -27,7 +31,9 @@ Steps (all on this machine, ~10-15 min, see team/E/LIVE.md):
  4. CSVs in ct/kWh, 96 (92/100) quarter hours of local day D: forecast_<D>_{app,champion,matched,matchedifs}.csv with the members
     trees, timestral, market and the blend; forecast_<D>_upstream.csv (blend = upstream's forecast, no members);
     forecast_<D>_all.csv with every column (upstream: upstream_blend); team_forecast_<D>.csv = champion,
-    or app if champion failed (S's rule of 2026-11-26; matched and the rest are shadows). input_log_<D>.md/.json. SHA256SUMS. Never
+    or app if champion failed (S's rule of 2026-11-26; matched and the rest are shadows), until 2026-12-07; from then on
+    the team forecast follows lab/policy/active.json through META's validator (policy_run.py; fallbacks: previous valid
+    policy, champion, app), and the policy used is written as policy_<D>.json. input_log_<D>.md/.json. SHA256SUMS. Never
     overwrites an issued file (use a new --out to rerun).
 
 usage:  LAB_SP=... $LAB_SP/tsvenv/bin/python lab/live/live_forecast.py --day 2026-11-28
@@ -35,6 +41,8 @@ usage:  LAB_SP=... $LAB_SP/tsvenv/bin/python lab/live/live_forecast.py --day 202
         [--dry-run]                 (D whose auction is past: output to SP/live/dry/<D>, labelled DRY RUN, not scored)
         [--no-matchedifs]           (skip the IFS step and the matchedifs shadow)
         [--no-upstream]             (skip the upstream comparison forecast)
+        [--gate midnight|noon]      (issue time; default midnight = D-1 00:00 Berlin; passed to the harness as FAITHFUL_GATE)
+        [--data DIR]                (data repository checkout: the previous valid policy is looked up there if scratch has none)
 """
 import argparse
 import atexit
@@ -65,6 +73,7 @@ os.environ["LAB_SP"] = SP
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from labutil import atomic_write, clean_err, kill_group, pid_alive, rel  # noqa: E402
+import policy_run  # noqa: E402
 FAITHFUL = f"{REPO}/lab/harness/faithful_bt.py"
 PY = f"{SP}/tsvenv/bin/python"
 OMPY = f"{SP}/omvenv/bin/python"
@@ -78,6 +87,16 @@ UPSTREAM_GRACE_S = 120        # ... and at the latest this long after the other 
 TZ = ZoneInfo("Europe/Berlin")
 MEMBERS = ("trees", "timestral", "market", "issued")
 RUN_TIMEOUT = 15 * 60
+# hard stops before the gate (midnight cycle): the export and the two pushes take about a minute, so the team members
+# stop at gate - STOP_TEAM_MIN and the shadows (matched, matchedifs, upstream) at gate - STOP_SHADOW_MIN
+STOP_TEAM_MIN = {"midnight": 8, "noon": 10}
+STOP_SHADOW_MIN = {"midnight": 15, "noon": 55}
+
+
+def gate_of(d: date, kind: str = "midnight") -> pd.Timestamp:
+    """the issue time in UTC: D-1 00:00 Berlin (midnight) or D-1 12:00 Berlin (noon), DST-aware (= faithful_bt.gate_of)"""
+    hour = {"midnight": 0, "noon": 12}[kind]
+    return pd.Timestamp(datetime.combine(d - timedelta(days=1), datetime.min.time(), tzinfo=TZ).replace(hour=hour)).tz_convert("UTC")
 # value bounds (S review L6): harmonised SDAC limits -500..4000 EUR/MWh = -50..400 ct/kWh; weather plausibility
 PRICE_BOUNDS = (-50.0, 400.0)
 WEATHER_BOUNDS = {"wind": (0.0, 200.0), "radiation": (0.0, 1400.0), "irradiance": (0.0, 1400.0), "temp": (-50.0, 60.0)}
@@ -124,6 +143,9 @@ def check_inputs(d, out) -> dict:
         "gas_last_valid": str(gas.index.max()),
         # THE gas day D (indexed at D 00:00 UTC) already served at fetch time? (the champion cuts it, the app keeps it)
         "gas_day_D_present": bool(pd.Timestamp(d.isoformat(), tz="UTC") in gas.index),
+        # midnight gate: gas day D-1 must be out before it (THE's preliminary "tomorrow" index; seen 2026-12-07 16:44 UTC
+        # for gas day 12-08); the champion's cut keeps it, so its absence is logged as evidence against that rule
+        "gas_day_D-1_present": bool(pd.Timestamp((d - timedelta(days=1)).isoformat(), tz="UTC") in gas.index),
         "weather_DE_slots_on_D": int(w.index.isin(D).sum()),
         "weather_DE_last": str(w.index.max()),
         "grid_hours_on_D": int(g.index.isin(D[D.minute == 0]).sum()),
@@ -192,7 +214,7 @@ def emergency_weather(d, out, only=None) -> dict:
             names = {"w120": "wind", "sw": "radiation", "t2": "temp"}
             ren = lambda c: f"{names[c.split('_')[0]]}_{c.split('_')[1]}"   # noqa: E731
         else:
-            srcs = [f"{SP}/fresh_data/prev_{f}.parquet"]
+            srcs = [x for x in (f"{SP}/fresh_data/prev_{f}.parquet",) if os.path.exists(x)]
             ren = lambda c: c.rsplit("_", 1)[0]   # noqa: E731
         h = None
         for src in srcs:
@@ -201,6 +223,8 @@ def emergency_weather(d, out, only=None) -> dict:
                 part = p[[c for c in p.columns if c.endswith(f"_d{k}") and (zone != "GRID" or c.split("_")[0] in ("w120", "sw", "t2"))]].rename(columns=ren)
                 part = part.reindex(columns=list(w.columns)).astype(float)
                 h = part if h is None else h.combine_first(part)
+        if h is None:   # no local previous-runs file (fresh container): nothing to fill from
+            continue
         step = "1h" if zone == "GRID" else "15min"
         idx = pd.date_range(w.index.max() + pd.Timedelta(step), end, freq=step)
         if len(idx) == 0:
@@ -283,8 +307,11 @@ def main():
     ap.add_argument("--threads", type=int, default=1, help="torch/OMP threads per forecast process (4 processes)")
     ap.add_argument("--no-matchedifs", action="store_true", help="skip the IFS step and the matchedifs shadow")
     ap.add_argument("--no-upstream", action="store_true", help="skip the upstream (9c0c17c) comparison forecast")
-    ap.add_argument("--deadline", help="UTC time (YYYY-MM-DDTHH:MM) at which unfinished forecasts are killed; "
-                                       "default gate - 55 min (10:05 UTC for an 11:00 UTC gate), dry run: fetch end + 15 min")
+    ap.add_argument("--deadline", help="UTC time (YYYY-MM-DDTHH:MM) at which unfinished forecasts are killed; default "
+                                       "gate - 8 min (team members) and gate - 15 min (shadows); dry run: fetch end + 15 min")
+    ap.add_argument("--gate", choices=("midnight", "noon"), default="midnight",
+                    help="issue time: midnight = D-1 00:00 Berlin (default), noon = D-1 12:00 Berlin (the old gate, replays)")
+    ap.add_argument("--data", help="data repository checkout (previous valid policy); default env EPEX_DATA_DIR")
     a = ap.parse_args()
     d = date.fromisoformat(a.day)
     out = a.out or (f"{SP}/live/dry/{d}" if a.dry_run else f"{SP}/live/{d}")
@@ -296,10 +323,14 @@ def main():
     take_lock(out)   # one run per output directory at a time (an armed waiter and a manual run cannot collide)
     t0 = time.time()
     started = datetime.now(timezone.utc)
-    gate = pd.Timestamp(datetime.combine(d - timedelta(days=1), datetime.min.time(), tzinfo=TZ).replace(hour=12)).tz_convert("UTC")
-    print(f"[{started:%H:%M:%S}Z] live forecast for D={d}, gate {gate} UTC, out {out}", flush=True)
+    gate = gate_of(d, a.gate)
+    os.environ["FAITHFUL_GATE"] = a.gate   # every child (harness, upstream) stages at the same issue time
+    print(f"[{started:%H:%M:%S}Z] live forecast for D={d}, gate ({a.gate}) {gate} UTC, out {out}", flush=True)
     if not a.dry_run and started > gate.to_pydatetime():
         print("WARNING: started after the gate - this is not a valid live forecast", flush=True)
+    elif not a.dry_run and gate.to_pydatetime() - started > timedelta(hours=3):
+        print(f"WARNING: started {(gate.to_pydatetime() - started) / timedelta(hours=1):.1f} h before the gate: check --day "
+              f"(D = Berlin date at the gate + 1)", flush=True)
 
     # 0) IFS for the matchedifs shadow, in the background (S3 bucket, not Open-Meteo's API); never stops the run.
     #    asof = the fetch time: now, or with --skip-fetch the fetch start recorded in the snapshot's fetch_log.json
@@ -414,23 +445,24 @@ def main():
         print(f"matchedifs IFS: exit {ifs.get('exit')}, ok {ifs.get('ok')}, run on D {ifs.get('run_on_D')}, "
               f"{'launched' if 'matchedifs' in jobs else 'NOT launched: ' + str(ifs.get('skipped') or ifs.get('error'))}", flush=True)
     secs = {}
-    # hard stops: matched (shadow) at gate - 55 min (10:05 UTC for an 11:00 gate); app and champion may run to
-    # gate - 10 min, so a late start still issues; --deadline overrides all; dry run: 15 min
+    # hard stops: shadows (matched, matchedifs) at gate - STOP_SHADOW_MIN, app and champion at gate - STOP_TEAM_MIN, so
+    # a late start still issues before the gate; --deadline overrides all; dry run: 15 min
     if a.deadline:
         stops = dict.fromkeys(jobs, pd.Timestamp(a.deadline, tz="UTC").timestamp())
     elif a.dry_run:
         stops = dict.fromkeys(jobs, time.time() + RUN_TIMEOUT)
     else:
-        stops = {n: (gate - pd.Timedelta(minutes=55 if n in ("matched", "matchedifs") else 10)).timestamp() for n in jobs}
+        stops = {n: (gate - pd.Timedelta(minutes=STOP_SHADOW_MIN[a.gate] if n in ("matched", "matchedifs") else STOP_TEAM_MIN[a.gate])).timestamp()
+                 for n in jobs}
     if "matchedifs" in stops:   # never the reason the run outlives the scheduled `timeout 1500`
         stops["matchedifs"] = min(stops["matchedifs"], t0 + MATCHEDIFS_MAX_S)
-    if up_proc is not None:     # as the shadows (gate - 55 min / --deadline / dry run 15 min), capped like matchedifs
+    if up_proc is not None:     # as the shadows (gate - STOP_SHADOW_MIN / --deadline / dry run 15 min), capped like matchedifs
         if a.deadline:
             up_stop = pd.Timestamp(a.deadline, tz="UTC").timestamp()
         elif a.dry_run:
             up_stop = time.time() + RUN_TIMEOUT
         else:
-            up_stop = (gate - pd.Timedelta(minutes=55)).timestamp()
+            up_stop = (gate - pd.Timedelta(minutes=STOP_SHADOW_MIN[a.gate])).timestamp()
         up_stop = min(up_stop, t0 + UPSTREAM_MAX_S)
     print("hard stops: " + ", ".join(f"{n} {pd.Timestamp(t, unit='s', tz='UTC'):%H:%M:%S}Z" for n, t in stops.items())
           + (f", upstream {pd.Timestamp(up_stop, unit='s', tz='UTC'):%H:%M:%S}Z (or others done + {UPSTREAM_GRACE_S}s)" if up_proc is not None else ""),
@@ -533,10 +565,16 @@ def main():
             up.setdefault("error", clean_err(f"output not usable: {clean_err(e, 280, SP)}", 300, SP))
             print(f"upstream: {up['error']}", flush=True)
     chk["upstream"] = up
-    # S's rule (2026-11-26 16:00): team forecast = frozen champion config on live inputs, else the app; matched = shadow
-    team = next((n for n in ("champion", "app") if ok.get(n)), None)
-    if team is None:
+    # team forecast (2026-12-07): according to lab/policy/active.json through META's validator, else the previous valid
+    # policy, else the frozen champion (S's rule of 2026-11-26), else the app; every fallback is logged
+    if not any(ok.get(n) for n in ("champion", "app")) and not any(ok.values()):
         sys.exit("ABORT: no forecast succeeded; see run_*.log")
+    try:
+        team, team_df, prec = policy_run.team_forecast(d, out, {n: f for n, f in frames.items() if ok.get(n)}, ok, day_index(d),
+                                                         REPO, SP, PY, PRICE_BOUNDS, a.data)
+    except RuntimeError as e:
+        sys.exit(f"ABORT: {e}; see run_*.log")
+    print(f"team forecast: {team} ({policy_run.fallback_note(prec)})", flush=True)
     wsrc = "; ".join(f"{k} {v.get('source')} fetched {v.get('weather_fetched_utc', v.get('fetched_utc'))}" for k, v in flog["weather"].items())
     label = "DRY RUN (auction already held; not scored)" if a.dry_run else "LIVE"
     roles = {"champion": "TEAM FORECAST candidate: frozen champion config (faithful harness, rl base) on live inputs",
@@ -556,18 +594,19 @@ def main():
     atomic_write(f"{out}/forecast_{d}_all.csv",
                  header("all members of app / champion / matched(shadow) / matchedifs(shadow, if it ran), upstream_blend (comparison, if it ran), "
                         "plus residual load in GW") + allcols.to_csv(index=False))
-    tf = frames[team].copy()
-    tf.insert(2, "source", team)
     atomic_write(f"{out}/team_forecast_{d}.csv",
-                 header(f"TEAM FORECAST = {team}" + ("" if team == "champion" else " (champion failed or missed the deadline)"))
-                 + tf.to_csv(index=False))
+                 header(f"TEAM FORECAST = {team}; {policy_run.fallback_note(prec)}"
+                        + (" (champion failed or missed the deadline)" if team == "app" else ""))
+                 + team_df.to_csv(index=False))
+    policy_run.write_record(out, d, prec)
 
     # input log
     log = {"label": label,
            "day": str(d), "gate_utc": str(gate), "started_utc": started.isoformat(timespec="seconds"),
            "finished_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
            "runtime_s": {"fetch": round(t_fetch - t0, 1), **secs, "total": round(time.time() - t0, 1)},
-           "runs_ok": ok, "team_forecast_source": team, "checks": chk,
+           "runs_ok": ok, "team_forecast_source": team, "gate_kind": a.gate,
+           "policy": {k: prec.get(k) for k in ("source", "policy_id", "sha256", "check", "attempts")}, "checks": chk,
            "fetch": {k: v for k, v in flog.items() if k != "requests"}, "n_requests": len(flog.get("requests", [])),
            "hosts": sorted({r["host"] for r in flog.get("requests", [])}),
            "run_meta": {n: {k: m.get(k) for k in ("secs", "weather", "train_last_DE", "train_rows_stage1_DE", "rl_extra",
@@ -577,10 +616,11 @@ def main():
     md = [f"# Input log, DE day-ahead forecast for {d} ({log['label']})", "",
           f"- gate {gate} UTC; run {log['started_utc']} -> {log['finished_utc']} UTC; runtime {log['runtime_s']}",
           f"- forecasts ok: {ok}; team forecast = {team}",
+          f"- policy: {policy_run.fallback_note(prec)}",
           f"- DE prices: last {chk['DE_price_last']} UTC (fetched {flog['prices'].get('DE', {}).get('fetched_utc')})",
           f"- TSO wind/solar/load (complete rows): last {chk['TSO_last_complete']} UTC (fetched {flog.get('generation', {}).get('fetched_utc')})",
           f"- energy-charts serving for D at fetch: " + ", ".join(f"{k} {v.get('slots_on_D')} slots ({v.get('fetched_utc')})" for k, v in pub.items()),
-          f"- gas (THE, DE store): gas day D present at fetch: {chk['gas_day_D_present']} (champion cuts it, app keeps it); last valid {chk['gas_last_valid']} UTC (fetched {flog['gas'].get('DE', {}).get('fetched_utc')})",
+          f"- gas (THE, DE store): gas day D-1 present at fetch: {chk['gas_day_D-1_present']}; gas day D present: {chk['gas_day_D_present']} (champion cuts it, app keeps it); last valid {chk['gas_last_valid']} UTC (fetched {flog['gas'].get('DE', {}).get('fetched_utc')})",
           "- weather (store: source, hosts, last valid, fetched):"]
     md += [f"  - {k}: this run {v.get('source')} via {v.get('hosts')}; forecast in use fetched {v.get('weather_fetched_utc', v.get('fetched_utc'))} "
            f"({v.get('weather_source', v.get('source'))}); last valid {v.get('last')}" for k, v in flog["weather"].items()]
@@ -600,7 +640,7 @@ def main():
     else:
         md += ["- upstream 9c0c17c (comparison): switched off (--no-upstream)"]
     atomic_write(f"{out}/input_log_{d}.md", "\n".join(md) + "\n")
-    names = [f for f in sorted(os.listdir(out)) if f.endswith(".csv") or f.startswith("input_log_")]
+    names = [f for f in sorted(os.listdir(out)) if f.endswith(".csv") or f.startswith(("input_log_", "policy_"))]
     sums = {f: sha256(f"{out}/{f}") for f in names}
     atomic_write(f"{out}/SHA256SUMS", "".join(f"{h}  {f}\n" for f, h in sums.items()))
     print(f"\n{log['label']} D={d}: team forecast = {team} ({out}/team_forecast_{d}.csv)")

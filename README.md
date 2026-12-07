@@ -21,7 +21,7 @@ A research lab for day-ahead price forecasts for Germany. It is built around the
 | `predictor/`, `tests/`, `requirements*.txt` | The app (imported from the fork at 489a6b8, see `NOTICE.md`; its docs are in `docs/APP_README.md`). `predictor/` is the app; changes reach `main` by pull request with their forward record. |
 | `lab/harness/faithful_bt.py` | The as-of-gate harness. It reruns `predictor/` as it would have run at the gate (backtest), or on the morning's stores (`FAITHFUL_LIVE=1`). |
 | `lab/harness/common.py` | Daily MAE and the paired 7-day block bootstrap. |
-| `lab/live/` | The daily live forecast: `live_forecast.py` runs `live_fetch.py`, `app_run.py`, the harness (champion, `matched`, `matchedifs`) and upstream. It also holds the scorers `score_live.py` (live days), `score_cache.py` (stored npz) and `naive.py`, and `export_data.py` (copies a day into the data repository by allow-list). |
+| `lab/live/` | The daily live forecast: `live_forecast.py` runs `live_fetch.py`, `app_run.py`, the harness (champion, `matched`, `matchedifs`) and upstream. It also holds the scorers `score_live.py` (live days), `score_cache.py` (stored npz) and `naive.py`, and `export_data.py` (copies a day into the data repository by allow-list). From 2026-12-07 (midnight cycle): `nightly.sh` (the whole night: prepare, issue, score, evaluate), `bootstrap_stores.py` (cold start of the price/TSO/gas stores), `weather_archive.py` (weather history kept in the data repository), `policy_run.py` (team forecast from META's policy file) and `eval_day.py` (numbers for the nightly evaluation). |
 | `lab/inputs/` | Input readers, loggers and producers: `points.json` (the 58 DE grid points), `s3_weather.py` (Open-Meteo S3 bucket), `ifs_live.py` / `ifs_build.py` (ECMWF IFS vintages on the 58 grid points), `mosmix_log.py` (DWD MOSMIX), and the producers of the scratch weather archives `dl_dense.py`, `dl_dense2.py`, `download_prev_all.py`, `fetch_fresh.py`, `fetch_d1.py` (quota-limited APIs; see `docs/MIGRATION.md`). |
 | `lab/policy/` | The team-forecast policy (EPEX META, `docs/DESIGN.md` 1b): `active.json`, `history/`, `schema.json`, the validator and resolver `validate.py` (the only way the nightly run reads the policy), `apply.py` (builds A from the night's members) and `topline.py` (the meta step's reader of the top-line test). |
 | `lab/setup_env.sh` | Builds the three Python environments in `$LAB_SP`. |
@@ -66,12 +66,11 @@ backtest lives, so always pass `--out`.
 
 ### Persistent state and prerequisites
 
-- **State that lives in neither repository.** The app's stores in scratch (`live_data/`, `fresh_data/stores`,
-  `live/stores`: about 87 MB, including EPEX prices, which may not go into either repository) and the weather archives
-  (`dense/`, `prev_all/`, `prev_d1/`, `prevruns_DE.parquet`, `ifs_hist/`) cannot be rebuilt from the repositories:
-  the price history only from the APIs, and the archives only as far back as the APIs serve them. A fresh daily session
-  therefore needs `LAB_SP` on a persistent volume or synced from a private bucket; a container's local scratch is not
-  enough.
+- **State in a fresh cloud container (from 2026-12-07).** The price, TSO and gas history is refetched into scratch on
+  every cold start (`lab/live/bootstrap_stores.py`; prices never go into either repository). The weather history that
+  cannot be refetched within the nightly window (the app's weather stores, the grid d2 histories, IFS, MOSMIX) is
+  restored from the data repository's `inputs/` (`lab/live/weather_archive.py restore`). `lab/live/nightly.sh` does
+  both; `docs/RUNBOOK.md` has the table of what comes from where and what it costs.
 - **Hugging Face cache.** The harness, `app_run.py` and the live run set `HF_HUB_OFFLINE=1`. The Timestral weights
   (`mistralai/Timestral-123M` at the revision pinned in `predictor/model/timestralblend.py`) must already be in the
   Hugging Face cache (`HF_HOME`, default `~/.cache/huggingface`) of the user that runs the lab: `lab/setup_env.sh
@@ -79,9 +78,10 @@ backtest lives, so always pass `--out`.
 
 ## Install
 
-The installer sets up the app API and the operational timers (forecast 09:10 UTC with `timeout 1500` and the pre-gate
-export, MOSMIX log 09:44 UTC, scoring 13:45 Europe/Berlin; `install/bin/lab-task.sh`). It never runs the research loop,
-which runs in Claude sessions. Steps (`install/setup.sh`, idempotent): Debian packages and uv; a service user `epexlab`
+The installer sets up the app API. Its operational timers (forecast 09:10 UTC, MOSMIX 09:44 UTC, scoring 13:45
+Europe/Berlin; `install/bin/lab-task.sh`) are **obsolete since 2026-12-07**: the lab issues at D-1 00:00 Berlin from a
+Claude cloud session (`lab/live/nightly.sh`, `docs/RUNBOOK.md`), and the installer no longer enables them. It never runs
+the research loop, which runs in Claude sessions. Steps (`install/setup.sh`, idempotent): Debian packages and uv; a service user `epexlab`
 owning the checkout in `/opt/epex-forecast-lab` and `LAB_SP=/var/lib/epex-forecast-lab` (mode 700); the three
 environments from the hash locks (`lab/setup_env.sh`); upstream 9c0c17c from github.com/b3nn0/epexpredictor; the
 Timestral weights; optionally the ENTSO-E key; the API service (`uvicorn predictor.api.priceapi:app`, port 8000) and the

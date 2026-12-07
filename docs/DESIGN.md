@@ -478,22 +478,30 @@ The research agent never edits `lab/harness/`, `lab/scoring/`, `lab/promotion/` 
 
 ## 7. Compute and operations
 
+- **Issue time (owner decision, 2026-12-07).** The lab issues its forecast for D at D-1 00:00 Europe/Berlin, a 24-48 h
+  horizon, instead of before the D-1 12:00 auction gate. Every gate rule of the harness now reads that issue time
+  (`faithful_bt.py --gate midnight`, the default): weather vintages from it (the slots of D become d2/d3), the leak
+  checks, the IFS publication limit. Prices, TSO figures and gas keep the D-1 23:45 cut, since all three are published on
+  D-2. The frozen champion runs at the new gate as the comparator, alongside upstream and naive; the old gate stays in
+  the code (`--gate noon`) for replays and the bit-identity check. The expected MAE cost of the earlier issue time is
+  measured by backtesting champion and shadows at both gates on the stored days (`docs/RUNBOOK.md`).
 - **Compute per day.** The live cycle has to finish within the scheduled 25-minute window (`timeout 1500`), and today's
   five forecasts take about 7 minutes. The shadow budget is whatever fits between that and a safety margin of 10
   minutes. Each component's measured cost is in the registry (phase 2).
-- **Scheduling.** Three operational tasks per day, each a fresh run (cloud session per firing, or the systemd timers of
-  `install/`), commands in `docs/RUNBOOK.md`:
-  1. **forecast** at 09:10 UTC: live run, then the pre-gate push (section 8);
-  2. **MOSMIX log** at about 09:44 UTC;
-  3. **scoring** at 13:45 Berlin (prices of D); the residual-load score of D runs on the morning of D, after that
-     day's forecast task.
+- **Scheduling (from 2026-12-07).** One nightly cycle in a Claude cloud session (EPEX DAILY), fired by a scheduled task at
+  about 23:07 Berlin on D-2: MOSMIX log, live forecast for D, push before D-1 00:00 Berlin (section 8), then the price
+  score of D-1 (cleared at noon that day), the residual-load score of the day that is ending, and the evaluation. A
+  separate weekly session (EPEX META) adjusts the policy on Sunday mornings. Nothing runs on a local machine; the
+  systemd timers of `install/` (09:10 UTC forecast, 09:44 MOSMIX, 13:45 Berlin scoring) are obsolete. Commands in
+  `docs/RUNBOOK.md`.
 
   Research runs after scoring, in Claude sessions only, never from a timer.
-- **Persistent state.** A run cannot start from the two repositories alone. The app's stores (about 87 MB, including
-  EPEX prices, which may not go into either repository), the weather archives (`dense/`, `prev_all/`, `prev_d1/`,
-  `ifs_hist/`) and the live snapshots live in `$LAB_SP`. Fresh sessions therefore need `$LAB_SP` on a persistent volume,
-  or synced from a private bucket at the start and back at the end; the producers in `lab/inputs/` can rebuild the
-  archives only as far back as the APIs serve them.
+- **Persistent state (from 2026-12-07).** Cloud containers start with an empty `$LAB_SP`. The price, TSO and gas
+  history is refetched into scratch on every cold start (`bootstrap_stores.py`, about 12 minutes) and is never
+  persisted. The weather history the run cannot refetch at night is persisted in the data repository's `inputs/`
+  (section 8): the app's weather stores, the grid d2 histories, the IFS vintages and MOSMIX. The Open-Meteo API quota
+  on the shared egress IP is spent by the evening, so the nightly weather comes from the S3 bucket. The backtest-only
+  vintages are rebuilt on demand after the 00:00 UTC quota reset and kept in scratch.
 - **Environment.** `lab/setup_env.sh` builds the three Python environments (LightGBM, Timestral, the Open-Meteo file
   reader). The Timestral weights must be in the Hugging Face cache of the user that runs the lab before the first run,
   because the harness sets `HF_HUB_OFFLINE=1` (`lab/setup_env.sh --weights`). Network access is needed to:
@@ -515,21 +523,25 @@ The research agent never edits `lab/harness/`, `lab/scoring/`, `lab/promotion/` 
   - per-day scores per component (`scores/`);
   - the daily weights (phase 3);
   - the logged inputs that cannot be fetched again later: the MOSMIX station forecasts, and the ECMWF IFS vintages on
-    the 58 grid points in monthly partitions, since the public bucket keeps only about 3 months.
+    the 58 grid points in monthly partitions, since the public bucket keeps only about 3 months;
+  - from 2026-12-07, the weather history a fresh container cannot refetch within the nightly window
+    (`inputs/weather/`: the app's zone and grid weather stores and the grid d2 histories, monthly partitions, lossless
+    integer encoding), written by `export_data.py --part weather`.
 
   Files are copied from scratch by `lab/live/export_data.py`, by allow-list only.
 - **Order of commits, and what makes the record tamper-evident.**
-  1. **Forecast task, before the gate:** commit and push the lab's `docs/live/<D>.md` and the data repository's
-     `forecasts/<D>/` (with `SHA256SUMS`, plus the day's MOSMIX and IFS inputs) to the remote **before** the D-1 12:00
-     Berlin gate. If the push fails, the forecast still stands, but it is marked as not pre-gate in the record.
+  1. **Forecast task, before the issue time:** commit and push the lab's `docs/live/<D>.md` and the data repository's
+     `forecasts/<D>/` (with `SHA256SUMS`, the policy record `policy_<D>.json`, plus the day's MOSMIX and IFS inputs) to
+     the remote **before D-1 00:00 Berlin** (until 2026-12-07: before the D-1 12:00 Berlin gate). If the push fails or
+     lands late, the forecast still stands, but it is marked as not pushed before the issue time in the record.
   2. **Scoring task, after the auction:** commits scores only (`scores/<D>/`, `scores/scores.csv`); it never touches
      `forecasts/`.
 
   The record is tamper-evident only through the pre-gate pushes together with branch protection on `main` in both
   repositories that forbids force-pushes (to be set by the owner). Commit timestamps alone prove nothing: they are set
   by the committer.
-- **Not stored:** realised EPEX prices (the scorer refetches them), the app's stores (scratch, section 7) and raw weather
-  files (rebuildable caches). The ENTSO-E key and EPEX rules documents go in neither repository.
+- **Not stored:** realised EPEX prices (the scorer refetches them), the app's price, TSO and gas stores (scratch,
+  section 7) and raw weather files (rebuildable caches; the weather stores' settled history is stored, see above). The ENTSO-E key and EPEX rules documents go in neither repository.
 
 ## 9. Governance
 

@@ -2,6 +2,15 @@
 >
 > **Current commands are in [`docs/RUNBOOK.md`](RUNBOOK.md).** The commands below are the fork's, kept as the record. One correction (S review, 2026-12-02): the fork's lock was removed by `atexit`, which does not run on SIGKILL or on an unhandled SIGTERM, so a killed run could leave a stale lock. The lab's `live_forecast.py` writes its PID into the lock, treats a lock with a dead PID as stale, and on SIGTERM/SIGINT kills its children's process groups and releases the lock.
 
+> **Midnight cycle from 2026-12-07 (owner decision).** The forecast for D is issued before D-1 00:00 Europe/Berlin by
+> `lab/live/nightly.sh` in a Claude cloud session (scheduled task at about 23:07 Berlin on D-2); the 09:10 UTC run and the
+> D-1 12:00 gate below are history (last issued day 2026-12-07). What changed in `live_forecast.py`: the gate is
+> `gate_of(D, "midnight")` and is passed to the harness as `FAITHFUL_GATE`; hard stops are gate − 15 min for the shadows
+> and gate − 8 min for app and champion; the team forecast follows `lab/policy/active.json` through META's validator
+> (`policy_run.py`, record `policy_<D>.json`); the input log adds `gas_day_D-1_present`, `gate_kind` and the policy
+> used. Weather comes from the S3 bucket on most nights, because the Open-Meteo API quota on the shared egress IP is
+> spent by the evening. Commands, state and budgets: `docs/RUNBOOK.md`.
+
 # Daily live forecast (team E)
 
 ## Command (morning of D-1, machine otherwise idle, start ~09:30 UTC, CET gate 11:00 UTC)

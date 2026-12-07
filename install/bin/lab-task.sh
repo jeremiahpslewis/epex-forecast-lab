@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-# The operational tasks of the lab, as run by the systemd timers of install/setup.sh (docs/RUNBOOK.md has the same
+# OBSOLETE since 2026-12-07: the lab issues at D-1 00:00 Berlin from a Claude cloud session (lab/live/nightly.sh,
+# docs/RUNBOOK.md); the 09:10 UTC forecast, 09:44 MOSMIX and 13:45 Berlin scoring timers below belong to the old noon
+# gate and must not be enabled. Kept for the record of how the self-hosted installer operated.
+#
+# The operational tasks of the lab, as run by the systemd timers of install/setup.sh (docs/RUNBOOK.md had the same
 # steps by hand). Never the research loop: that runs in Claude sessions.
 #
 #   forecast  09:10 UTC: live forecast for tomorrow (timeout 1500), then the pre-gate export of forecasts/<D>/ to the
