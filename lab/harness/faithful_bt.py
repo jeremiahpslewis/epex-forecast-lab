@@ -1022,6 +1022,7 @@ class Harness:
 
 
 async def main():
+    global GATE_KIND
     ap = argparse.ArgumentParser()
     ap.add_argument("--days")
     ap.add_argument("--start", default="2026-09-08")
@@ -1036,7 +1037,6 @@ async def main():
     ap.add_argument("--torch-threads", type=int, default=0, help="0 = torch default; lower it on a contended machine")
     ap.add_argument("--vintage-extra", help="directory of extra previous-runs vintages (= FAITHFUL_VINTAGE_EXTRA)")
     a = ap.parse_args()
-    global GATE_KIND
     GATE_KIND = a.gate
     if a.vintage_extra:
         global VEXTRA
