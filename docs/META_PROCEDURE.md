@@ -129,4 +129,5 @@ Agreed through the coordinator; DAILY implements it in `lab/live/`.
   pull during the run.
 - **Scoring A.** The scorer must score `team_forecast_<D>.csv` itself (a `team_blend` column and the policy id in the
   score row) before any non-champion policy is accepted. That is a change of the judge, by pull request the owner
-  approves; the validator's `TEAM_SCORED` is switched on with it. Until then A equals `champion_blend`.
+  approves; the validator's `TEAM_SCORED` is switched on with it. Done: the scorer scores the team file since lab
+  `main` 94fd727, and `TEAM_SCORED` is on since 2026-12-08.

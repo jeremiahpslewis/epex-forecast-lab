@@ -63,9 +63,9 @@ TUNED_DEFAULT = {"rl_variant": "matched", "train_days": 540, "timestral_context"
 TUNED_BOUNDS = {"rl_variant": ("base", "matched", "matchedifs"),        # enumerated
                 "train_days": (360, 720, 30),                           # min, max, step (days of training history)
                 "timestral_context": (4096, 6144, 8192)}                # enumerated (quarter hours)
-# The scorer must score the issued team forecast itself before A may differ from the champion (section 1b). Today it
-# scores the members in forecast_<D>_all.csv only, and A = champion_blend. Switched on together with the scorer change.
-TEAM_SCORED = False
+# The scorer must score the issued team forecast itself before A may differ from the champion (section 1b). On since
+# lab main 94fd727 (2026-12-08): score_live.py scores team_forecast_<D>.csv (team_blend, policy_id in scores.csv).
+TEAM_SCORED = True
 TOP_KEYS = {"schema_version", "a_version", "policy_id", "first_delivery_day", "team", "shadows", "tuned", "log_ref",
             "note"}
 POLICY_ID = re.compile(r"^\d{4}-\d{2}-\d{2}(-[a-z0-9]+)?$")

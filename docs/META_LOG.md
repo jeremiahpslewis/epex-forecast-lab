@@ -31,3 +31,10 @@ team forecast (`TEAM_SCORED = False`).
 2. `team_forecast_<D>.csv` equals `champion_blend` on every night (A = champion while the policy is the champion
    policy);
 3. the shadows `matched` and `matchedifs` issued on every night; any failure is counted towards the 5% rule.
+
+### 2026-12-08: TEAM_SCORED switched on
+
+The scorer scores the issued team forecast since lab `main` 94fd727 (`team_blend` and `policy_id` in `scores.csv`; the
+nightly run builds A through `lab/policy/apply.py` in `lab/live/policy_run.py`). `TEAM_SCORED` in the validator is now
+`True`, a tier-2 commit through the coordinator. It does not make a new A (section 1b) and changes no policy: the
+policy in force is still `2026-12-07` (champion), and the 28-day record rule still blocks every other source.
