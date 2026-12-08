@@ -470,6 +470,12 @@ async def _extra_models(rl: ResidualLoad, start, end) -> dict:
     # D-1, out since D-2). Study window (stored only): the 24 qh up to the cutoff.
     wins = {"": pd.date_range(RLV.win_end() - RL_CORR_QH * SLOT, RLV.win_end() - SLOT, freq="15min"),
             "studywin_": pd.date_range(RLV.cutoff - (RL_CORR_QH - 1) * SLOT, RLV.cutoff, freq="15min")}
+    if GATE_KIND != "noon":
+        # midnight gate: the study window (D-1 18:00-23:45 local) needs 1-day-old weather issued on D-2 evening and
+        # later, after the issue time (the leak check in _window refuses it). It is a stored diagnostic, never fed:
+        # not computed at this gate. The primary window (ending at gate - RL_PUB_LATENCY) is unaffected.
+        del wins["studywin_"]
+        info["studywin_skipped"] = "midnight gate: its 1-day-old weather is issued after the issue time"
     assert wins[""][-1] + SLOT <= RLV.gate - RL_PUB_LATENCY, "correction window ends after gate - latency"
     assert rl.generation.data.index.max() <= RLV.cutoff
     res = {}
@@ -534,7 +540,8 @@ async def rl_components(rl: ResidualLoad, start, end) -> pd.DataFrame:
     out["decay_studywin"] = decay_from(features.index, RLV.cutoff + SLOT)
     for m in ("app", "matched"):
         out[f"corr_{m}"] = res.get(m, 0.0) * out["decay"]                          # primary
-        out[f"corr_studywin_{m}"] = res.get(f"studywin_{m}", 0.0) * out["decay_studywin"]  # diagnostic
+        # diagnostic; NaN at the midnight gate, where the study window is not computed (see _extra_models)
+        out[f"corr_studywin_{m}"] = res.get(f"studywin_{m}", 0.0 if GATE_KIND == "noon" else np.nan) * out["decay_studywin"]
     # every load-correction form, stored (RL level); which one is fed is decided below by the variant
     if "hold_app_tso_load" in out:
         out["form_hold_app_gate"] = out["hold_app_tso_load"] + out["corr_app"]          # primary (study form)

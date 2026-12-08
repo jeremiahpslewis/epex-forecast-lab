@@ -88,9 +88,12 @@ ISSUED=0
 
 # 1) price / TSO / gas history (scratch only; missing ranges only) and the MOSMIX log
 step timeout 1200 "$PY" "$LAB/lab/live/bootstrap_stores.py" --parts prices,generation,gas || log "WARNING: bootstrap incomplete, see above"
-for f in "$LAB_SP"/live/stores/weather_v2_DE_LU.json.gz "$LAB_SP"/live/stores/gridweather_v1_DE_LU.json.gz; do
-    [ -f "$f" ] || log "WARNING: $(basename "$f") missing: the weather history was not restored; the forecast trains on what the fetch brings"
-done
+if [ ! -f "$LAB_SP/live/stores/weather_v2_DE_LU.json.gz" ] || [ ! -f "$LAB_SP/live/stores/gridweather_v1_DE_LU.json.gz" ]; then
+    # no weather history restored (inputs/weather absent or incomplete): rebuild it from the S3 bucket (~25 min cold)
+    log "WARNING: weather history not restored from the data repository: rebuilding it from S3"
+    step timeout 1800 "$PY" "$LAB/lab/live/bootstrap_stores.py" --parts weather-s3 --start "$(date -u -d '-560 days' +%F)" \
+        || log "WARNING: S3 weather history incomplete; the forecast trains on what the stores hold"
+fi
 [ "$ISSUED" = 1 ] || step timeout 300 "$PY" "$LAB/lab/inputs/mosmix_log.py" || log "WARNING: MOSMIX log failed (a missed day is lost)"
 
 # 2) the forecast (skipped if already issued in scratch or on the data repository)
