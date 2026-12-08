@@ -45,8 +45,8 @@ SOURCES = ("champion", "app", "matched", "matchedifs", "tuned")
 SWITCHABLE = ("matched", "matchedifs", "tuned")           # registered shadows the policy may switch on or off
 ALWAYS_ON = ("champion", "app")                           # plus the comparators upstream and naive, outside the policy
 # First delivery day of each source's forward record at the 00:00 Berlin gate. A source can carry weight only after
-# MIN_RECORD_DAYS of record at this gate. TO BE CONFIRMED with the coordinator: first D issued by the midnight run.
-MIDNIGHT_GATE_FIRST_D = date(2026, 12, 9)
+# MIN_RECORD_DAYS of record at this gate. First D issued by the midnight run: 2026-12-10 (confirmed by the coordinator).
+MIDNIGHT_GATE_FIRST_D = date(2026, 12, 10)
 RECORD_START = {"champion": MIDNIGHT_GATE_FIRST_D, "app": MIDNIGHT_GATE_FIRST_D, "matched": MIDNIGHT_GATE_FIRST_D,
                 "matchedifs": MIDNIGHT_GATE_FIRST_D, "tuned": None}   # tuned: from its params_since (see below)
 MIN_RECORD_DAYS = 28

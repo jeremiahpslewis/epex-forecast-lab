@@ -10,7 +10,7 @@ B = 0.35, and an always-valid empirical-Bernstein confidence sequence (Waudby-Sm
 the clipped block means at level alpha_k = 0.10 * 6 / (pi^2 k^2), k = A version. A block counts once its 7 calendar
 days have passed and at least 4 of them are scored; failed days are excluded, as in section 4.
 
-usage: python lab/policy/topline.py SCORES.csv [--a-col team_blend] [--c-col champion_blend] [--start 2026-12-09]
+usage: python lab/policy/topline.py SCORES.csv [--a-col team_blend] [--c-col champion_blend] [--start 2026-12-10]
        [--a-version 1] [--block 7]
 """
 from __future__ import annotations
@@ -79,7 +79,7 @@ def main() -> int:
     ap.add_argument("--a-col", default="team_blend")
     ap.add_argument("--c-col", default="champion_blend")
     ap.add_argument("--day-col", default="day")
-    ap.add_argument("--start", default="2026-12-09", help="first delivery day of the current A version")
+    ap.add_argument("--start", default="2026-12-10", help="first delivery day of the current A version")
     ap.add_argument("--a-version", type=int, default=1)
     ap.add_argument("--block", type=int, default=7)
     a = ap.parse_args()

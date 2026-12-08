@@ -198,7 +198,7 @@ on A's own record; it does not change how A is judged.
 The rate limit follows section 5's measured noise. There, κ is set so that moving a weight by about 0.1 takes about a
 month of consistent evidence, and equal thirds beat about 150 learned weightings on the stored days. A weekly step of
 0.05 with a 28-day cap of 0.10 keeps the average speed at section 5's 0.1 per month while letting a weekly decision
-be made in one step instead of fractions. The 28-day record rule means no weight moves before about 2027-01-06 at the
+be made in one step instead of fractions. The 28-day record rule means no weight moves before 2027-01-07 at the
 earliest, and only to sources whose record at the new gate has 4 complete blocks.
 
 Before the scorer scored the issued team forecast itself, the validator accepted only the champion policy

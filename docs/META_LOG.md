@@ -38,3 +38,11 @@ The scorer scores the issued team forecast since lab `main` 94fd727 (`team_blend
 nightly run builds A through `lab/policy/apply.py` in `lab/live/policy_run.py`). `TEAM_SCORED` in the validator is now
 `True`, a tier-2 commit through the coordinator. It does not make a new A (section 1b) and changes no policy: the
 policy in force is still `2026-12-07` (champion), and the 28-day record rule still blocks every other source.
+
+### 2026-12-08: first midnight-gate day confirmed
+
+The first forecast issued at the midnight gate is D = 2026-12-10: `forecasts/2026-12-10/` with
+`policy_2026-12-10.json` is on the data repository's `main` at aa2842e, committed 21:52:55 UTC, before the 23:00 UTC
+deadline (confirmed by the coordinator). `MIDNIGHT_GATE_FIRST_D` is now 2026-12-10 (it was assumed 2026-12-09), and
+`topline.py` counts the blocks of A version 1 from that day. No source can carry weight before D = 2027-01-07. This
+corrects a constant to the fact it was meant to hold and does not make a new A.
