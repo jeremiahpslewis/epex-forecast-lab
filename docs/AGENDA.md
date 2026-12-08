@@ -5,7 +5,7 @@ of daily blend MAE; cost in weekly research sessions (each within the 20-minute 
 outcome needs: tier 1 the meta step can apply, tier 2 needs the owner's yes. Re-ranked every week; closed items move to
 the bottom with their result.
 
-Last update: 2026-12-08 (scorer done; midnight-gate backtest added to item 2).
+Last update: 2026-12-08 (scorer done; midnight-gate backtest added to item 1).
 
 | rank | item | value (bound × chance) | cost | tier | status |
 |---|---|---|---|---|---|
