@@ -10,7 +10,7 @@
 > `lab/policy/apply.team_forecast` (run by `policy_run.py`, record `policy_<D>.json`); the input log adds
 > `gas_day_D-1_present`, `gate_kind` and the policy block. **Owner's decision of 2026-12-07: the live weather comes
 > from Open-Meteo's S3 bucket every night, for every member** (no paid API key; the free quota on the shared egress IP
-> is spent by the evening). Commands, state and budgets: `docs/RUNBOOK.md`.
+> is spent by the evening). **The frozen champion from 2026-12-08 on** is the 37978d1 code (rl base) at the midnight gate, trained on the S3-rebuilt weather history (the fork's API archive was lost) and fed S3 weather every night. Its forward record from the first midnight issue (D = 2026-12-10) is therefore not comparable with its record up to 2026-12-07 (noon gate, API-sourced weather); the same holds for every shadow and for upstream. Comparisons of the lab's forecast A with the champion stay valid, since both are issued under the same conditions each day. Commands, state and budgets: `docs/RUNBOOK.md`.
 
 # Daily live forecast (team E)
 

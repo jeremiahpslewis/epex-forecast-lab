@@ -487,6 +487,7 @@ The research agent never edits `lab/harness/`, `lab/scoring/`, `lab/promotion/` 
   (`docs/results/MIDNIGHT_GATE.md`, rebuilt inputs): the champion's daily MAE rises by +0.131 ct/kWh [+0.045, +0.236]
   on 27 stored days (1.904 → 2.035, about 7 %), almost all of it in the evening windows, whose weather becomes 3 days
   old; `matched` and `matchedifs` lose about +0.06 and keep their lead over the champion at the new gate.
+  **The frozen champion from 2026-12-08 on** is the 37978d1 code (rl base) at the midnight gate, trained on the S3-rebuilt weather history (the fork's API archive was lost) and fed S3 weather every night. Its forward record from the first midnight issue (D = 2026-12-10) is therefore not comparable with its record up to 2026-12-07 (noon gate, API-sourced weather); the same holds for every shadow and for upstream. Comparisons of the lab's forecast A with the champion stay valid, since both are issued under the same conditions each day.
 - **Compute per day.** The live cycle has to finish within the scheduled 25-minute window (`timeout 1500`), and today's
   five forecasts take about 7 minutes. The shadow budget is whatever fits between that and a safety margin of 10
   minutes. Each component's measured cost is in the registry (phase 2).
