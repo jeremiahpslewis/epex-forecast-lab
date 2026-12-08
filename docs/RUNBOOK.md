@@ -61,9 +61,9 @@ lab/live/nightly.sh --dry-run    # everything, but nothing pushed (forecast in $
 
 Steps and budgets (each process at most 20 minutes; the whole cycle well inside an hour):
 
-1. **Prepare** (cold: ~15 min, warm: ~1 min): environments if missing, data repository `pull --ff-only`, restore of the
+1. **Prepare** (cold: ~15 min with the weather archive, ~40 min if the weather must be rebuilt from S3; warm: ~1 min): environments if missing, data repository `pull --ff-only`, restore of the
    weather history and IFS archive, `bootstrap_stores.py --parts prices,generation,gas`, `mosmix_log.py`.
-2. **Forecast** (~10 min): `timeout 1500 live_forecast.py --day D`. Hard stops: shadows (`matched`, `matchedifs`,
+2. **Forecast** (dry run 2026-12-08: fetch 549 s, of which ~7 min is the S3 grid previous-runs file; all five forecasts in parallel 341 s; ~15 min in all): `timeout 1500 live_forecast.py --day D`. Hard stops: shadows (`matched`, `matchedifs`,
    upstream) at gate − 15 min, the team members (app, champion) at gate − 8 min, so a late start still issues.
 3. **Issue before the gate**: `export_data.py --part forecast --commit`, push the data repository to `main`, then commit
    `docs/live/<D>.md` to the lab's `main` and push. The script logs whether the export landed before the deadline. A

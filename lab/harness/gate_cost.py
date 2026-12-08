@@ -46,7 +46,9 @@ def main():
         for lo_h, hi_h in WINDOWS:
             dd = []
             for d in days:
-                h = pd.DatetimeIndex(pd.to_datetime(a[d]["idx"], utc=True)).tz_convert("Europe/Berlin").hour
+                ix = a[d]["idx"]   # epoch integers: microseconds (pandas 3 writes) or nanoseconds (older runs)
+                unit = "us" if np.abs(ix).max() < 10 ** 17 else "ns"
+                h = pd.DatetimeIndex(pd.to_datetime(ix, unit=unit, utc=True)).tz_convert("Europe/Berlin").hour
                 msk = (h >= lo_h) & (h < hi_h)
                 dd.append(np.mean(np.abs(b[d]["issued"][msk] - b[d]["actual"][msk])) - np.mean(np.abs(a[d]["issued"][msk] - a[d]["actual"][msk])))
             wr.append(f"{np.mean(dd):+.3f}")

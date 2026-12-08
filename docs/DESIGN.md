@@ -483,8 +483,10 @@ The research agent never edits `lab/harness/`, `lab/scoring/`, `lab/promotion/` 
   (`faithful_bt.py --gate midnight`, the default): weather vintages from it (the slots of D become d2/d3), the leak
   checks, the IFS publication limit. Prices, TSO figures and gas keep the D-1 23:45 cut, since all three are published on
   D-2. The frozen champion runs at the new gate as the comparator, alongside upstream and naive; the old gate stays in
-  the code (`--gate noon`) for replays and the bit-identity check. The expected MAE cost of the earlier issue time is
-  measured by backtesting champion and shadows at both gates on the stored days (`docs/RUNBOOK.md`).
+  the code (`--gate noon`) for replays and the bit-identity check. Expected cost of the earlier issue time
+  (`docs/results/MIDNIGHT_GATE.md`, rebuilt inputs): the champion's daily MAE rises by +0.131 ct/kWh [+0.045, +0.236]
+  on 27 stored days (1.904 → 2.035, about 7 %), almost all of it in the evening windows, whose weather becomes 3 days
+  old; `matched` and `matchedifs` lose about +0.06 and keep their lead over the champion at the new gate.
 - **Compute per day.** The live cycle has to finish within the scheduled 25-minute window (`timeout 1500`), and today's
   five forecasts take about 7 minutes. The shadow budget is whatever fits between that and a safety margin of 10
   minutes. Each component's measured cost is in the registry (phase 2).
