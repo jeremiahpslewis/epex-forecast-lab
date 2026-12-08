@@ -76,6 +76,16 @@ blend MAE ranged from about 0.4 to 3.2 on the stored days); the table is a runni
 | 2026-12-07 (Mon) | 10.033 | 4.645 | 4.689 | 4.344 | +0.044 | 12-06 09:25 | actual mean 35.3 ct/kWh, max 72.0; forecasts too low (champion mean 30.8; trees 2.622, Timestral 5.187, market 7.425); `matchedifs` 4.341, upstream 8.655; grid weather from the Open-Meteo API, zone stores from the S3 bucket; naive needed 11-30 prices, filled in the scoring store; hashes in `docs/live/2026-12-07.md` |
 | **mean, 9 days** | 9.029 | 4.013 | 4.087 | 4.033 | +0.074 | | without 12-03: naive 6.829, app 2.222, champion 2.310, matched 2.222 |
 
+**Midnight issue time from D = 2026-12-10** (owner decision of 2026-12-07; `docs/RUNBOOK.md`). Nothing was issued for
+2026-12-08 and 2026-12-09, the change-over days. From D = 2026-12-10 the forecast is issued before D-1 00:00 Berlin, the
+team forecast follows EPEX META's policy (so far equal to the champion), all weather comes from the S3 bucket, and the
+champion's training weather is the S3-rebuilt history. The rows from then on are therefore not comparable with the rows
+above (`docs/results/MIDNIGHT_GATE.md`: the earlier issue time alone cost the champion about +0.13 ct/kWh on 27
+backtest days). The new rows start with 2026-12-10, scored on the evening of 2026-12-09.
+
+- 2026-12-10: issued on 12-08, `forecasts/2026-12-10/` pushed at 21:52:58 UTC, 67 minutes before the deadline; all five
+  runs ok (fetch 479 s, forecasts 376 s); team forecast = policy 2026-12-07 (champion blend). Score follows.
+
 Members on 2026-11-29: app 1.013 / 1.000 / 1.027; champion 0.992 / 0.977 / 1.009; `matched` 0.966 / 0.914 / 0.966.
 Residual load 2026-11-28 (GW MAE): champion trees 2.05, mixed 1.35; `matched` trees 1.62, mixed 1.59.
 Residual load 2026-11-29 (GW MAE): champion trees 1.86, mixed 1.29; `matched` trees 2.13, mixed 1.23 (wind under-forecast ~2.5 GW, stale weather).
