@@ -24,8 +24,8 @@ in use (`install/` is kept for a self-hosted setup, but its 09:10 timers are obs
 | `tsvenv`, `omvenv`, `venv` | `lab/setup_env.sh` from `lab/env/*.lock.txt` | 63 s with an empty uv cache |
 | Timestral weights | `lab/setup_env.sh --weights` (sets `HF_HUB_DISABLE_XET=1`: the egress proxy refuses the xet host) | 19 s |
 | upstream 9c0c17c | `lab/upstream/fetch_upstream.sh` | seconds |
-| prices (8 zones), TSO wind/solar/load, THE gas, from 2025-03 | `lab/live/bootstrap_stores.py` (the app's store classes; energy-charts' 31 s spacing) | 717 s cold, a few requests warm |
-| the app's weather stores (8 zones, DE grid) and the grid d2 histories | the data repository, `inputs/weather/` (`lab/live/weather_archive.py restore`) | seconds |
+| prices (8 zones), TSO wind/solar/load, THE gas, from 2025-03 | `lab/live/bootstrap_stores.py` (the app's store classes; energy-charts' 31 s spacing) | 717 s cold; 2 s warm (warm stores are left to the live fetch) |
+| the app's weather stores (8 zones, DE grid) and the grid d2 histories | the data repository, `inputs/weather/` (`lab/live/weather_archive.py restore`); without it, an S3 rebuild (`bootstrap_stores.py --parts weather-s3`) | 9 s restore; ~25 min S3 rebuild |
 | the IFS archive and the MOSMIX station map | the data repository, `inputs/ifs/`, `inputs/mosmix/points.json` (same command) | seconds |
 | `scores.csv` | the data repository, `scores/scores.csv` (seeded once into scratch) | — |
 
@@ -37,9 +37,17 @@ depending on who spent the quota, `live_fetch.py` reads the weather from Open-Me
 (default `--weather-source s3`, logged as `weather source flag` in the input log and as `s3` per store); the grid
 previous-runs file for the matched shadows comes from S3 as well and is added to the d2 history with an `s3` label
 (`dense/grid_prev_hist.sources.json`). The 540-day weather history cannot be refetched at night: that is why it is kept
-in the data repository. A rebuild
-of that history from the API (`bootstrap_stores.py --parts weather`, `lab/inputs/fetch_vintages.py`) runs right after
-00:00 UTC only.
+in the data repository.
+
+**Where the stored weather history came from (2026-12-08).** The old scratch was lost, and the planned rebuild from the
+free API after the 00:00 UTC reset was not possible: the historical-forecast host needed about 300 s for three days of
+one zone and reset connections, so 540 days of nine stores could not be fetched in a night. The history was rebuilt
+from the S3 bucket instead (`bootstrap_stores.py --parts weather-s3`: the `data/` series the API itself reads, one
+process per store-month, 21 months x 9 stores in 22 minutes) and exported to `inputs/weather/` (30 MB). This matches
+the standing live source (S3). It is not the API archive the fork's stores held, so the champion's training weather
+changed with it; the gate-cost backtests below run on this history at both gates. If a fresh container finds no
+archive, `nightly.sh` repeats the S3 rebuild (about 25 minutes). The previous-runs API (vintages, `fetch_vintages.py`)
+worked with retries after 02:00 UTC, about one minute per request.
 
 The ENTSO-E key is not needed by any nightly step (the live run, the harness and the scorers remove the variable).
 

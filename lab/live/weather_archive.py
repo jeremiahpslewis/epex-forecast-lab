@@ -182,7 +182,7 @@ def restore(data: str, sp: str = SP) -> dict:
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         if dst.endswith(".json.gz"):
             df.index.name = "time"
-            df.to_json(dst + ".tmp", compression="gzip")   # as DataStore.serialize writes it
+            df.to_json(dst + ".tmp", compression="gzip", date_format="epoch")   # as DataStore.serialize writes it
             os.replace(dst + ".tmp", dst)
         else:
             if name == "grid_d2":   # harness column names as dense/hist.parquet has them
