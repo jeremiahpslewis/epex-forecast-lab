@@ -201,9 +201,9 @@ month of consistent evidence, and equal thirds beat about 150 learned weightings
 be made in one step instead of fractions. The 28-day record rule means no weight moves before about 2027-01-06 at the
 earliest, and only to sources whose record at the new gate has 4 complete blocks.
 
-Until the scorer scores the issued team forecast itself (`TEAM_SCORED` in the validator, switched on with the scorer
-change; today the scorer scores the members in `forecast_<D>_all.csv` and A is identical to `champion_blend`), the
-validator accepts only the champion policy.
+Before the scorer scored the issued team forecast itself, the validator accepted only the champion policy
+(`TEAM_SCORED`). The scorer scores `team_forecast_<D>.csv` since lab `main` 94fd727 (`team_blend` and `policy_id` in
+`scores.csv`), and `TEAM_SCORED` was switched on on 2026-12-08; this did not make a new A.
 
 **Tier 2: only with the owner's explicit yes to one of the weekly questions.**
 - code changes to `predictor/`, the harness, the live run or the policy code (including implementing the tuned shadow);
