@@ -83,8 +83,10 @@ champion's training weather is the S3-rebuilt history. The rows from then on are
 above (`docs/results/MIDNIGHT_GATE.md`: the earlier issue time alone cost the champion about +0.13 ct/kWh on 27
 backtest days). The new rows start with 2026-12-10, scored on the evening of 2026-12-09.
 
-- 2026-12-10: issued on 12-08, `forecasts/2026-12-10/` pushed at 21:52:58 UTC, 67 minutes before the deadline; all five
-  runs ok (fetch 479 s, forecasts 376 s); team forecast = policy 2026-12-07 (champion blend). Score follows.
+| D | naive (D-7) | app | team (policy) | champion | `matched` | `matchedifs` | upstream | team − champion | issued UTC | notes |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-10 (Thu) | 37.693 | 3.091 | 3.034 | 3.034 | 2.558 | 2.635 | 3.905 | +0.000 | 12-08 21:52 | first midnight issue; calm day, actual mean 18.1 ct/kWh, all runs too high (champion +2.5); naive meaningless (D-7 = the 12-03 spike); policy 2026-12-07 = champion; residual-load score waits for the TSO wind/solar of 12-10; `docs/live/eval_2026-12-10.md` |
+| 2026-12-11 (Fri) | | | | | | | | | 12-09 22:36 | TSO wind/solar through D-2 23:45 only (late publication, last check 22:30 UTC); all five runs ok; `docs/live/2026-12-11.md` |
 
 Members on 2026-11-29: app 1.013 / 1.000 / 1.027; champion 0.992 / 0.977 / 1.009; `matched` 0.966 / 0.914 / 0.966.
 Residual load 2026-11-28 (GW MAE): champion trees 2.05, mixed 1.35; `matched` trees 1.62, mixed 1.59.
