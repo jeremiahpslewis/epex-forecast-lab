@@ -665,7 +665,11 @@ def main():
         print(f"note {note} exists; not overwritten, writing {note[:-3]}_{k}.md instead", file=sys.stderr)
         note = f"{note[:-3]}_{k}.md"
     ro = rel(out, SP)
-    atomic_write(note, f"# {label}: DE day-ahead forecast for {d}\n\nTeam forecast: **{team}** "
+    tso_label = ("" if "TSO_fallback" not in chk else
+                 f"**TSO wind/solar through D-2 23:45 only: late publication.** D-1's TSO day-ahead figures were not complete "
+                 f"on energy-charts at the fetch ({flog.get('fetch_start_utc')} .. {flog.get('fetch_end_utc')} UTC); every run "
+                 f"used the TSO figures through D-2 23:45, and they are not patched in later.\n\n")
+    atomic_write(note, f"# {label}: DE day-ahead forecast for {d}\n\n{tso_label}Team forecast: **{team}** "
                        f"(`{ro}/team_forecast_{d}.csv`). Runs ok: {ok}. Runtime (s): {log['runtime_s']}.\n\n"
                        "Files (in the scratch directory, not in the repo; the data repository holds copies) and SHA-256:\n\n"
                        + "".join(f"- `{h}`  `{ro}/{fn}`\n" for fn, h in sums.items())

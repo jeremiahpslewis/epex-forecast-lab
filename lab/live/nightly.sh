@@ -108,8 +108,29 @@ fi
 if [ -f "$OUT/SHA256SUMS" ]; then
     log "$OUT already holds an issued forecast: not recomputed, exported as it is"; rc_fc=0
 else
-    step "${FC[@]}"
-    rc_fc=$?
+    # Standing rule (coordinator, 2026-12-09): at the gate, use what is published and label what is missing. If D-1's
+    # TSO wind/solar are not out yet, refetch every RETRY_MIN minutes while a full run can still finish before the
+    # deadline; then issue on the newest snapshot with the TSO figures through D-2 (--tso-through-d2, labelled in the
+    # input log and the note). Each aborted attempt is kept as $LAB_SP/live/aborted_<D>_<HHMM>.
+    RETRY_MIN=8; LAST_FULL_START=$(( $(date -u -d "$DEADLINE_UTC" +%s) - 32 * 60 ))
+    while :; do
+        step "${FC[@]}" > "$LAB_SP/nightly_last_fc.log" 2>&1
+        rc_fc=$?
+        cat "$LAB_SP/nightly_last_fc.log"
+        [ -f "$OUT/SHA256SUMS" ] && break
+        # only this abort is retried; any other failure is left to the watchdog
+        grep -q "^ABORT: TSO figures for D-1 incomplete$" "$LAB_SP/nightly_last_fc.log" || break
+        if [ $(( $(date -u +%s) + RETRY_MIN * 60 )) -lt "$LAST_FULL_START" ]; then
+            log "D-1's TSO wind/solar not published yet: refetching in $RETRY_MIN min"
+            sleep $(( RETRY_MIN * 60 ))
+            mv "$OUT" "$LAB_SP/live/aborted_${D}_$(date -u +%H%M)"
+            continue
+        fi
+        log "D-1's TSO wind/solar still not published at $(date -u +%H:%M:%SZ): issuing on the newest snapshot with TSO through D-2 (labelled)"
+        step timeout 1200 "$PY" "$LAB/lab/live/live_forecast.py" --day "$D" --skip-fetch --tso-through-d2 "${FC[@]:6}"
+        rc_fc=$?
+        break
+    done
 fi
 if [ ! -f "$OUT/SHA256SUMS" ]; then
     log "ABORT: no forecast issued for D=$D (exit $rc_fc); see $OUT/*.log"

@@ -65,6 +65,15 @@ Steps and budgets (each process at most 20 minutes; the whole cycle well inside 
    weather history and IFS archive, `bootstrap_stores.py --parts prices,generation,gas`, `mosmix_log.py`.
 2. **Forecast** (dry run 2026-12-08: fetch 549 s, of which ~7 min is the S3 grid previous-runs file; all five forecasts in parallel 341 s; ~15 min in all): `timeout 1500 live_forecast.py --day D`. Hard stops: shadows (`matched`, `matchedifs`,
    upstream) at gate − 15 min, the team members (app, champion) at gate − 8 min, so a late start still issues.
+   **Standing rule (coordinator, 2026-12-09): at the gate, use what is published, and label what is missing.**
+   D-1's TSO day-ahead wind and solar usually appear on energy-charts on the evening of D-2 (12-08: by 21:22 UTC), but on
+   12-09 they were still missing at 22:30 UTC. If the run aborts only because they are missing, `nightly.sh` refetches
+   every 8 minutes while a full run can still finish (until about deadline − 32 min), then issues on the newest
+   snapshot with `live_forecast.py --skip-fetch --tso-through-d2`: every run (app, champion, shadows, upstream) gets the
+   same reduced input set, TSO figures through D-2 23:45. The input log carries `checks.TSO_fallback` and the note opens
+   with "TSO wind/solar through D-2 23:45 only: late publication". The series are never patched in later. If a run fails
+   under the fallback, whatever ran is issued and the team forecast follows the usual policy fallbacks. Any other abort
+   is not retried by the script; the 23:30 Berlin watchdog reruns the cycle.
 3. **Issue before the gate**: `export_data.py --part forecast --commit`, push the data repository to `main`, then commit
    `docs/live/<D>.md` to the lab's `main` and push. The script logs whether the export landed before the deadline. A
    forecast pushed after it is still issued, but its record must say so (the evening's summary and the note).
