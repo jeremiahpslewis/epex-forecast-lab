@@ -497,7 +497,10 @@ def fetch(points, variables: dict, start, end, resolution="hourly", mode="rollin
                 continue
             ok.append(r)
             ends.append(pd.Timestamp(m["valid_times"][-1]))
-        ok, ends = pd.DatetimeIndex(ok), pd.DatetimeIndex(ends)
+        # an empty list (no run of this model in the window, seen 2026-12-09) gives a tz-naive index that cannot be
+        # compared with the UTC valid times: keep both indexes UTC, so `pick` just finds nothing for this model
+        ok = pd.DatetimeIndex(ok) if len(ok) else pd.DatetimeIndex([], tz="UTC")
+        ends = pd.DatetimeIndex(ends) if len(ends) else pd.DatetimeIndex([], tz="UTC")
         lag = pd.Timedelta(hours=24 * k) if mode == "vintage" else pd.Timedelta(0)
         cap = pd.Timedelta(hours=24 * (k + 1)) if mode == "vintage" else pd.Timedelta(days=99)
 

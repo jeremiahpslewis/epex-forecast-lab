@@ -122,7 +122,7 @@ def sha256(path):
     return hashlib.sha256(open(path, "rb").read()).hexdigest()
 
 
-def check_inputs(d, out) -> dict:
+def check_inputs(d, out, tso_through_d2: bool = False) -> dict:
     D = day_index(d)
     cutoff = D[0] - pd.Timedelta(minutes=15)
     st = f"{out}/stores"
@@ -154,7 +154,11 @@ def check_inputs(d, out) -> dict:
     if chk["DE_price_slots_D-1"] != len(Dm1) or prices.loc[:cutoff].index.max() != cutoff:
         errors.append("DE prices for D-1 incomplete")
     if chk["TSO_slots_D-1"] != len(Dm1):
-        errors.append("TSO figures for D-1 incomplete")
+        if tso_through_d2 and gen.index.max() >= Dm1[0] - pd.Timedelta(minutes=15):
+            # coordinator-approved fallback only: D-1's TSO wind/solar not published by the run; issue on TSO through D-2
+            chk["TSO_fallback"] = "TSO figures for D-1 incomplete at fetch: issued with TSO figures through D-2 23:45 (--tso-through-d2)"
+        else:
+            errors.append("TSO figures for D-1 incomplete")
     if chk["weather_DE_slots_on_D"] != len(D) or chk["grid_hours_on_D"] != len(D) // 4:
         errors.append("weather does not cover D")
     chk["errors"] = errors
@@ -308,6 +312,8 @@ def main():
     ap.add_argument("--no-upstream", action="store_true", help="skip the upstream (9c0c17c) comparison forecast")
     ap.add_argument("--deadline", help="UTC time (YYYY-MM-DDTHH:MM) at which unfinished forecasts are killed; default "
                                        "gate - 8 min (team members) and gate - 15 min (shadows); dry run: fetch end + 15 min")
+    ap.add_argument("--tso-through-d2", action="store_true",
+                    help="FALLBACK (coordinator's decision per night): issue even if D-1's TSO figures are not yet published")
     ap.add_argument("--gate", choices=("midnight", "noon"), default="midnight",
                     help="issue time: midnight = D-1 00:00 Berlin (default), noon = D-1 12:00 Berlin (the old gate, replays)")
 
@@ -367,7 +373,7 @@ def main():
           + ", ".join(f"{k}={v.get('source')}" for k, v in flog["weather"].items()), flush=True)
 
     # 2) checks
-    chk = check_inputs(d, out)
+    chk = check_inputs(d, out, a.tso_through_d2)
     D_last = day_index(d)[-1]
     short = {k for k, v in flog["weather"].items() if "last" in v and pd.Timestamp(v["last"]) < D_last}
     if chk["errors"] == ["weather does not cover D"]:
@@ -381,7 +387,7 @@ def main():
         for k, v in filled.items():
             flog["weather"].setdefault(k, {})["source"] = f"EMERGENCY fill: {v}"
         atomic_write(f"{out}/fetch_log.json", json.dumps(flog, indent=1, default=str))
-        chk = check_inputs(d, out)
+        chk = check_inputs(d, out, a.tso_through_d2)
         chk["emergency_weather"] = filled
     print(json.dumps(chk, indent=1), flush=True)
     if chk["errors"]:
@@ -401,7 +407,10 @@ def main():
         grid_src, grid_fetch = "grid_prev_live (this run)", pd.Timestamp(flog["grid_prev_live"]["fetched_utc"])
     else:
         fn = f"{SP}/fresh_data/grid_prev.parquet"
-        grid_src, grid_fetch = f"{rel(fn, SP)} (earlier fetch)", pd.Timestamp(os.path.getmtime(fn), unit="s", tz="UTC")
+        if os.path.exists(fn):
+            grid_src, grid_fetch = f"{rel(fn, SP)} (earlier fetch)", pd.Timestamp(os.path.getmtime(fn), unit="s", tz="UTC")
+        else:   # no grid previous-runs file at all (fresh container, S3 read failed): the matched shadows cannot run
+            grid_src, grid_fetch = f"none ({flog.get('grid_prev_live', {}).get('s3_error', 'grid_prev_live failed')})"[:300], pd.Timestamp(0, tz="UTC")
     grid_ok = need <= grid_fetch
     chk["matched_d2_source"] = {"source": grid_src, "fetched_utc": str(grid_fetch), "needs_issue_by": str(need), "ok": bool(grid_ok)}
     print(f"matched d2 history: {chk['matched_d2_source']}", flush=True)

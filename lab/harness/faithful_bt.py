@@ -815,7 +815,9 @@ class Harness:
             if len(p.gasstore.data):
                 assert p.gasstore.data.index.max() <= cutoff, (name, p.gasstore.data.index.max())
         assert self.rl.generation.data.index.max() <= cutoff
-        assert (await self.rl.generation.get_data(D[0], D[-1])).index.max() <= cutoff  # get_data clamps start to the cutoff
+        g = await self.rl.generation.get_data(D[0], D[-1])   # get_data clamps start to the cutoff
+        # empty when the TSO figures end before the cutoff (D-1's not yet published at the midnight gate): nothing leaks
+        assert len(g) == 0 or g.index.max() <= cutoff
         for p in list(self.bases.values()) + [stage2]:
             df = await p.prepare_dataframe(D[0], D[-1])
             assert df.loc[D[0]:D[-1], "price"].isna().all(), p.region.bidding_zone_entsoe
