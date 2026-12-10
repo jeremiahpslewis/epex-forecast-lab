@@ -86,6 +86,10 @@ EOF2
 ISSUED=0
 [ "$DRY" = 0 ] && [ -f "$DATA/forecasts/$D/SHA256SUMS" ] && ISSUED=1 && log "forecasts/$D is already on the data repository's main: issue steps skipped"
 
+# publication-time record of D-1's TSO day-ahead figures (docs/live/tso_pubtime.csv; counts and times only)
+TSO_DAY=$(date -u -d "$D -1 day" +%F)
+[ "$DRY" = 1 ] || timeout 300 python3 "$LAB/lab/live/tso_pubtime.py" --day "$TSO_DAY" || log "tso_pubtime probe failed (record only)"
+
 # 1) price / TSO / gas history (scratch only; missing ranges only) and the MOSMIX log
 step timeout 1200 "$PY" "$LAB/lab/live/bootstrap_stores.py" --parts prices,generation,gas || log "WARNING: bootstrap incomplete, see above"
 if [ ! -f "$LAB_SP/live/stores/weather_v2_DE_LU.json.gz" ] || [ ! -f "$LAB_SP/live/stores/gridweather_v1_DE_LU.json.gz" ]; then
@@ -168,6 +172,7 @@ if [ "$DRY" = 0 ]; then
         && for i in 1 2 3 4; do git -C "$LAB" push -q origin HEAD:main && break; sleep $((2 ** i)); done
 fi
 log "issue done"
+[ "$DRY" = 1 ] || timeout 300 python3 "$LAB/lab/live/tso_pubtime.py" --day "$TSO_DAY" || log "tso_pubtime probe failed (record only)"
 fi
 
 # 4) scores (prices of D-1, residual load of today's date); never touches forecasts/

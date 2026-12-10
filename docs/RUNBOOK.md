@@ -74,6 +74,10 @@ Steps and budgets (each process at most 20 minutes; the whole cycle well inside 
    with "TSO wind/solar through D-2 23:45 only: late publication". The series are never patched in later. If a run fails
    under the fallback, whatever ran is issued and the team forecast follows the usual policy fallbacks. Any other abort
    is not retried by the script; the 23:30 Berlin watchdog reruns the cycle.
+   **Publication-time record** (coordinator, 2026-12-10): `lab/live/tso_pubtime.py --day <D-1>` appends to
+   `docs/live/tso_pubtime.csv` how many quarter hours of D-1 energy-charts and SMARD serve for each TSO series (counts and
+   times, no values). `nightly.sh` calls it at the start of the cycle and after the issue; the session runs it again at
+   the watchdog and commits the file with the evening's evaluation.
 3. **Issue before the gate**: `export_data.py --part forecast --commit`, push the data repository to `main`, then commit
    `docs/live/<D>.md` to the lab's `main` and push. The script logs whether the export landed before the deadline. A
    forecast pushed after it is still issued, but its record must say so (the evening's summary and the note).
