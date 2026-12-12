@@ -216,6 +216,9 @@ def main():
     out["total_secs"] = round(time.time() - t0, 1)
     atomic_write(f"{SP}/live/bootstrap_log.json", json.dumps(out, indent=1))
     print(json.dumps(out, indent=1))
+    bad = [p for p, v in out.items() if isinstance(v, dict) and ("error" in v or v.get("failed"))]
+    if bad:   # a part that failed must show in the exit code (nightly.sh logs a WARNING on it)
+        sys.exit(f"bootstrap parts failed: {bad}")
 
 
 if __name__ == "__main__":

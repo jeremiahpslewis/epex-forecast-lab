@@ -102,6 +102,8 @@ def main():
     for r in ("team", "champion", "upstream", "naive", "app", "matched", "matchedifs"):
         if r in today:
             print(f"| {r} | " + " | ".join(f"{today[r][c]:.3f}" for c in cols) + " |")
+        else:   # no forecast of this run for the day (failed or not run): missing, never imputed
+            print(f"| {r} | missing |" + " |" * (len(cols) - 1))
     if "_rl_mae_GW" in today:
         print(f"\nchampion residual load (trees) MAE vs TSO day-ahead: {today['_rl_mae_GW']:.2f} GW")
     for n in (7, 28):

@@ -1095,6 +1095,8 @@ async def main():
             failed.append(str(d))
     if failed:
         log.warning(f"failed days ({len(failed)}): {', '.join(failed)}")
+        if LIVE:   # a live run is one day: its failure must show in the exit code (as upstream_bt.py does); a backtest
+            sys.exit(1)   # keeps going over its days and exits 0 (resumable; its npz files are the record)
 
 
 if __name__ == "__main__":
