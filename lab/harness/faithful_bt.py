@@ -480,7 +480,19 @@ async def _extra_models(rl: ResidualLoad, start, end) -> dict:
     assert rl.generation.data.index.max() <= RLV.cutoff
     res = {}
     for pre, win in wins.items():
-        feats, pub = await _window(rl, win)
+        try:
+            feats, pub = await _window(rl, win)
+        except AssertionError as e:
+            # The window's TSO figures can be missing at the source (12-11: onshore wind and solar never published, so the
+            # store has no rows for that day). Where the residuals are only stored (matched, matchedifs), the diagnostic
+            # is skipped and recorded and the forecast goes on; where they are fed (loadcorr, both), the run still fails.
+            # The leak check inside _window ("issued after the gate") is never skipped.
+            if RLV.uses("loadcorr") or "incomplete" not in str(e):
+                raise
+            info[f"{pre}corr_window_skipped"] = f"{win[0]}..{win[-1] + SLOT}: {e}"
+            for m in ("insample_app", "app", "matched", "insample_matched"):
+                res[f"{pre}{m}"] = float("nan")
+            continue
         res[f"{pre}insample_app"] = float((pub - rl.models["tso_load"].predict(feats)).mean())
         if "hold_app_load" in out:
             res[f"{pre}app"] = float((pub - out["hold_app_load"].predict(feats)).mean())

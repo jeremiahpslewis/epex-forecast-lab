@@ -171,6 +171,9 @@ if [ "$DRY" = 0 ]; then
     git -C "$LAB" add "docs/live/$D.md" && git -C "$LAB" commit -q -m "Live D=$D issued (hashes only)" -- "docs/live/$D.md" \
         && for i in 1 2 3 4; do git -C "$LAB" push -q origin HEAD:main && break; sleep $((2 ** i)); done
 fi
+# which runs produced a forecast: the input log's runs_ok, not the processes' exit codes (the harness exits 0 when a day
+# fails; it logs the failure instead). Every report of the night quotes this line.
+log "runs_ok: $(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['runs_ok'])" "$OUT/input_log_$D.json" 2>/dev/null || echo unknown)"
 log "issue done"
 [ "$DRY" = 1 ] || timeout 300 python3 "$LAB/lab/live/tso_pubtime.py" --day "$TSO_DAY" || log "tso_pubtime probe failed (record only)"
 fi
