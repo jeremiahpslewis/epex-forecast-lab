@@ -89,7 +89,8 @@ backtest days). The new rows start with 2026-12-10, scored on the evening of 202
 | 2026-12-11 (Fri) | 31.433 | 1.373 | 1.312 | 1.312 | 1.393 | 1.393 | 1.830 | +0.000 | 12-09 22:36 | TSO wind/solar through D-2 23:45 only (late publication, last check 22:30 UTC); calm day, actual mean 17.7, champion +0.8 too high; shadows worse in 21-24; `docs/live/eval_2026-12-11.md` |
 | 2026-12-12 (Sat) | 8.422 | 1.787 | 1.783 | 1.783 | 1.629 | 1.612 | 2.124 | +0.000 | 12-10 22:36 | TSO wind/solar through D-2 23:45 only (late publication; four fetches 21:39-22:30 UTC); calm, actual mean 18.8, champion +1.6 too high, mostly after 16:00; `docs/live/eval_2026-12-12.md` |
 | 2026-12-13 (Sun) | 11.305 | 1.590 | 1.655 | 1.655 | failed | failed | 2.474 | +0.000 | 12-11 21:51 | full TSO inputs; `matched` and `matchedifs` FAILED (stored-only correction window on D-2 = 12-11 had no TSO rows: 12-11's onshore wind/solar were never published), not "all five ok" as first written; actual mean 14.6, champion +1.6 too high, mostly 06-10; RL of 12-12: champion trees +2.19 GW; `docs/live/eval_2026-12-13.md` |
-| 2026-12-14 (Mon) | | | | | | | | | 12-12 21:55 | full TSO inputs; all five runs ok (input log runs_ok) |
+| 2026-12-14 (Mon) | 15.226 | 2.879 | 2.807 | 2.807 | 2.639 | 2.551 | 2.254 | +0.000 | 12-12 21:55 | full TSO inputs, all five ok; actual mean 20.0, champion +2.8 too high, worst 16-21; upstream best of the day; RL of 12-13: champion trees +1.19 GW; `docs/live/eval_2026-12-14.md` |
+| 2026-12-15 (Tue) | | | | | | | | | 12-13 21:55 | full TSO inputs, all five ok; first day under policy 2026-12-13 (A version 2, weights = champion blend) |
 
 Members on 2026-11-29: app 1.013 / 1.000 / 1.027; champion 0.992 / 0.977 / 1.009; `matched` 0.966 / 0.914 / 0.966.
 Residual load 2026-11-28 (GW MAE): champion trees 2.05, mixed 1.35; `matched` trees 1.62, mixed 1.59.
