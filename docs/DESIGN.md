@@ -77,8 +77,8 @@ that starts from zero, as for components in section 3.
 base), upstream and the naive forecast. The daily difference d_t = MAE_t(A) − MAE_t(champion) goes through section 4's
 confidence sequence (7-day blocks, clipping at B, always valid). Today the team forecast *is* the frozen champion, so
 from the day A starts to move, the champion must keep running as a separate frozen forecast, or the comparison is
-lost. Effects are reported shrunk, as in section 4. By section 4's power table, a 3% gain of A takes 6–8 months to
-show; the top-line test does not shorten that.
+lost. Effects are reported shrunk, as in section 4. By section 4's table (measured durations, 2026-12-13), even a 10%
+gain of A takes the better part of a year to show; the top-line test does not shorten that.
 
 **Record.** Each day's brief, the meta-step's proposal, the validator's verdict and the resulting settings are stored
 and hashed before the gate with the forecast (section 8). An LLM member or meta-step is not deterministic, so unlike a
@@ -117,7 +117,7 @@ and most of them rescored HELD (`docs/TRIALS.md`, P series). Each test was pre-r
 A meta-step that reacts to single days would do the same thing faster and without the log. The guard is the one used
 here: rolling windows, fixed criteria before scoring, a complete trials log, and the forward test as the only judge.
 
-## 1b. Charter of A (in force from 2026-12-07, A version 1)
+## 1b. Charter of A (in force from 2026-12-07; amended 2026-12-13, A version 2)
 
 Written by EPEX META, the weekly meta forecaster, on the owner's decision of 2026-12-07. The coordinator reviews it
 and merges it; changes to it after that are tier 2 (below).
@@ -144,6 +144,17 @@ an earlier version stays as it was and is reported next to the new one. A change
 validator would accept (a fix to a message, a comment, a test) does not make a new A. Flipping `TEAM_SCORED` (below)
 does not either, because it only switches on what this charter already allows.
 
+**Versions and test numbers** (amended 2026-12-13 with the owner's yes). A version of A that never issued a forecast
+different from the champion policy's (team weight 1 on `champion.blend` in every window on every issued day) has
+d_t = 0 on every day, so its test can never reject and it spends no α. It is reported with its days and makes no
+claim. The test number k of a version is 1 plus the number of earlier versions that did depart from the champion
+policy on at least one issued day; it is fixed on the first day the version departs. Versions so far:
+
+| version | first D | why it started | departed from the champion | test number |
+|---|---|---|---|---|
+| A1 | 2026-12-10 | the charter (first midnight-gate day) | no (D = 2026-12-10 to 12-14) | none |
+| A2 | 2026-12-15 | this amendment, and TSO-fallback nights as a fixed day type in `docs/META_PROCEDURE.md` | not yet | 1 when it departs |
+
 **Frozen comparators.** They keep running every night at the midnight gate on the same snapshot as A, whatever the
 policy says, and the policy cannot switch them off:
 
@@ -160,26 +171,18 @@ a source of A but is not a comparator.
 both scored by the scorer from the issued files. It goes through section 4's confidence sequence unchanged:
 non-overlapping 7-day blocks counted from the first delivery day of the current A version, block means clipped to
 [−0.35, +0.35], an always-valid empirical-Bernstein confidence sequence, failed days excluded and logged. Versions of A
-are numbered like candidates, and version k is tested at α_k = 0.10 · 6 / (π² k²) (0.061 for k = 1). Reported effects
+are tested like candidates: a version with test number k (above) is tested at α_k = 0.10 · 6 / (π² k²) (0.061 for
+k = 1). Reported effects
 are shrunk towards zero. A is better than the champion once the upper bound is below 0, worse once the lower bound is
 above 0; until then the result is "undecided", and the meta step reports the running bounds every week
 (`lab/policy/topline.py` is the meta step's reader; an official implementation under `lab/scoring/` wins where it
 exists).
 
-How long this takes was measured when the reader was written (`lab/policy/topline.py`, predictable plug-in bets capped
-at 0.5, block standard deviation 0.08, 200 simulated records per row). It is slower than section 4's table, because a
-confidence sequence that is valid for every distribution on [−B, B] cannot bet more than the range allows:
-
-| true gain of A | blocks to a decision, median | decided within 39 blocks |
-|---|---|---|
-| 0.17 ct/kWh | 30 | all |
-| 0.10 ct/kWh | 52 | 1% |
-| 0.05 ct/kWh | more than 80 | none |
-
-So the top line will say "undecided" for most of the first year unless A is much better or much worse than the
-champion. Bets sized from a backtest (section 4) would shorten this somewhat (with the cap at 0.75: 21 and 36 blocks);
-A has no backtest, so the reader uses the default. Whether section 4's table and B should be revisited is a question
-about the judge, for the owner.
+How long this takes is in section 4's table, measured by simulation (it was corrected on 2026-12-13; the earlier
+table was three to five times too optimistic). At A's level α_1 = 0.061, with the default bet cap of 0.5 (A has no
+backtest to size its bets from), the median is about 30 blocks for a gain of 0.17 ct/kWh and 52 for 0.10, and a gain
+of 0.05 is not decided within 80. So the top line will say "undecided" for most of the first year unless A is much
+better or much worse than the champion.
 
 **Safety rule inside A.** If the mean of d_t over the last 28 scored days exceeds +0.10 ct/kWh, or the confidence
 sequence's lower bound is above 0, the meta step's next policy is the champion policy. This is a decision of A, taken
@@ -369,15 +372,24 @@ Demotions happen one component at a time.
 **Reported effects.** Effects of promoted components are reported shrunk towards zero (the selection bias of winners),
 not as raw means.
 
-**What this costs in time.** With block standard deviation 0.08, B = 0.35 and α_k around 0.02:
+**What this costs in time.** With block standard deviation 0.08, B = 0.35 and α_k = 0.02, measured by simulation on
+2026-12-13 (`lab/policy/topline.py`, the empirical-Bernstein sequence with predictable plug-in bets, 200 simulated
+records per row, normal block means; the owner approved replacing the earlier, hand-estimated table the same day). The
+bet cap is 0.5 by default and 0.75 when the bet size is set from a backtest estimate:
 
-| True gain | Share of the blend's MAE | Blocks to a decision (expected) |
-|---|---|---|
-| 0.17 ct/kWh | 10% | about 6–8 (6–8 weeks) |
-| 0.10 ct/kWh | 6% | about 12–15 (3–4 months) |
-| 0.05 ct/kWh | 3% | about 25–35 (6–8 months) |
+| True gain | Share of the blend's MAE | Blocks to a decision, median (interquartile range), cap 0.5 | cap 0.75 |
+|---|---|---|---|
+| 0.17 ct/kWh | 10% | 40 (38–42), about 9 months | 27 (26–29), about 6 months |
+| 0.10 ct/kWh | 6% | 68 (63–72), about 16 months | 48 (44–51), about 11 months |
+| 0.05 ct/kWh | 3% | not within 120 blocks in 86% of records | 102 (90–115), about 2 years |
 
-A 3% improvement takes the better part of a year to prove forward. Two things follow:
+The earlier table gave 6–8, 12–15 and 25–35 blocks. The difference comes from the range: a confidence sequence that is
+valid for every distribution on [−B, B] cannot bet more than the range allows, so with B at about 4 block standard
+deviations it needs tens of blocks even for a large gain. One consequence is not settled here: the timeout of 39 blocks
+in the decision table above retires most candidates with a real 6% gain before they can be promoted. That, and whether
+B or the bet sizing should change, are open questions for the owner (section 11).
+
+Even a 10% improvement takes the better part of a year to prove forward. Two things follow:
 
 - **The agenda favours large-effect levers,** such as the shared daily level miss (section 6), over small refinements.
 - **The lab runs as many candidates as its compute allows** (section 7). Throughput comes from width.
@@ -585,7 +597,8 @@ The research agent never edits `lab/harness/`, `lab/scoring/`, `lab/promotion/` 
   - whether an LLM member is registered at all, given the forward-only constraint and the weak prior from the
     outage test;
   - whether quantile outputs are added, which the tail lever needs;
-  - whether section 4's power table and B should be revisited, given the slower decisions measured in section 1b;
+  - whether B, the bet sizing or the 39-block timeout of section 4 should change, now that its table holds the measured
+    durations (corrected 2026-12-13 with the owner's approval);
 - the daily token allowance N_tokens and the weekly supervisor allowance;
 - whether the scoring session may store realised prices in the private data repository (currently no);
 - the cloud environment for fresh daily sessions: hosts, the setup script, and the ENTSO-E secret;

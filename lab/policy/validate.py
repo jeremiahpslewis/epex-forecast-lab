@@ -36,7 +36,8 @@ HISTORY = os.path.join(HERE, "history")
 
 # ---- constants of A (changing any of these is a tier-2 change and starts a new A record) -----------------------------
 SCHEMA_VERSION = 1
-A_VERSION = 1                      # charter + validator + meta-procedure version; section 1b "Identity of A"
+A_VERSION = 2                      # charter + validator + meta-procedure version; section 1b "Identity of A"
+# A1: D = 2026-12-10..12-14 (never departed from the champion). A2: from D = 2026-12-15 (charter amended 2026-12-13).
 WINDOWS = ("00-06", "06-10", "10-16", "16-21", "21-24")   # local (Berlin) clock hours of D, section 5
 WINDOW_HOURS = {"00-06": (0, 6), "06-10": (6, 10), "10-16": (10, 16), "16-21": (16, 21), "21-24": (21, 24)}
 MEMBERS = ("trees", "timestral", "market", "blend")
@@ -153,7 +154,8 @@ def in_force(history: list[dict], d: date) -> dict | None:
 
 
 # ---- validation ------------------------------------------------------------------------------------------------------
-def check_syntax(p) -> list[str]:
+def check_syntax(p, historic: bool = False) -> list[str]:
+    """historic=True: a history entry, which may carry an earlier a_version (1..A_VERSION)."""
     e: list[str] = []
     if not isinstance(p, dict):
         return ["policy is not a JSON object"]
@@ -167,7 +169,8 @@ def check_syntax(p) -> list[str]:
         return e
     if p["schema_version"] != SCHEMA_VERSION:
         e.append(f"schema_version {p['schema_version']!r} != {SCHEMA_VERSION}")
-    if p["a_version"] != A_VERSION:
+    ok_versions = range(1, A_VERSION + 1) if historic else (A_VERSION,)
+    if isinstance(p["a_version"], bool) or p["a_version"] not in ok_versions:
         e.append(f"a_version {p['a_version']!r} != {A_VERSION} (a new A needs a tier-2 change of this validator)")
     if not (isinstance(p["policy_id"], str) and POLICY_ID.match(p["policy_id"])):
         e.append("policy_id must be YYYY-MM-DD or YYYY-MM-DD-suffix")
@@ -314,7 +317,7 @@ def valid_history(hdir: str = HISTORY) -> list[dict]:
     """History entries that each validate against the valid entries before them (the chain), in order."""
     ok: list[dict] = []
     for h in load_history(hdir):
-        if not check_syntax(_strip(h)) and not check_against_history(_strip(h), ok):
+        if not check_syntax(_strip(h), historic=True) and not check_against_history(_strip(h), ok):
             ok.append(h)
     return ok
 
@@ -364,7 +367,7 @@ def main() -> int:
         ok: list[dict] = []
         bad = 0
         for h in load_history(a.history):
-            e = check_syntax(_strip(h)) or check_against_history(_strip(h), ok)
+            e = check_syntax(_strip(h), historic=True) or check_against_history(_strip(h), ok)
             print(f"{h['_file']}: {'valid' if not e else 'INVALID: ' + '; '.join(e)}")
             if e:
                 bad += 1

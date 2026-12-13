@@ -1,8 +1,8 @@
 {
  "schema_version": 1,
- "a_version": 1,
- "policy_id": "2026-12-07",
- "first_delivery_day": "2026-12-08",
+ "a_version": 2,
+ "policy_id": "2026-12-13",
+ "first_delivery_day": "2026-12-15",
  "team": {
   "00-06": {"champion.blend": 1.0},
   "06-10": {"champion.blend": 1.0},
@@ -12,6 +12,6 @@
  },
  "shadows": {"matched": true, "matchedifs": true, "tuned": false},
  "tuned": {"rl_variant": "matched", "train_days": 540, "timestral_context": 8192},
- "log_ref": "docs/META_LOG.md#2026-12-07-initial-policy",
- "note": "Initial policy: the team forecast is the frozen champion (37978d1, rl base) at the midnight gate. The shadows matched and matchedifs keep running."
+ "log_ref": "docs/META_LOG.md#2026-12-13-weekly-run",
+ "note": "A version 2 (charter amended 2026-12-13). Same weights as policy 2026-12-07: the team forecast is the frozen champion's blend; no source has 28 days of record at the midnight gate."
 }

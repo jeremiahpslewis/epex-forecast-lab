@@ -53,7 +53,7 @@ def test_schema_matches_constants():
     with open(os.path.join(os.path.dirname(pv.ACTIVE), "schema.json")) as f:
         s = json.load(f)
     assert s["properties"]["schema_version"]["const"] == pv.SCHEMA_VERSION
-    assert s["properties"]["a_version"]["const"] == pv.A_VERSION
+    assert s["properties"]["a_version"]["maximum"] == pv.A_VERSION
     assert sorted(s["properties"]["team"]["required"]) == sorted(W)
     assert s["properties"]["tuned"]["properties"]["train_days"]["minimum"] == pv.TUNED_BOUNDS["train_days"][0]
 
@@ -61,7 +61,8 @@ def test_schema_matches_constants():
 @pytest.mark.parametrize("mut,msg", [
     (lambda p: p.update(extra=1), "unknown keys"),
     (lambda p: p.pop("team"), "missing key"),
-    (lambda p: p.update(a_version=2), "a_version"),
+    (lambda p: p.update(a_version=pv.A_VERSION + 1), "a_version"),
+    (lambda p: p.update(a_version=pv.A_VERSION - 1), "a_version"),
     (lambda p: p["team"].pop("06-10"), "exactly the windows"),
     (lambda p: p["team"].__setitem__("06-10", {"upstream.blend": 1.0}), "unknown component"),
     (lambda p: p["team"].__setitem__("06-10", {"champion.blend": 0.9}), "sum to"),
@@ -213,3 +214,22 @@ def test_block_means():
     rows = [(date(2026, 12, 9 + i), 0.1) for i in range(15)]
     bm = tl.block_means(rows, date(2026, 12, 9))
     assert [b[2] for b in bm] == [7, 7]
+
+
+def test_history_of_earlier_versions(tmp_path):
+    hd = str(tmp_path / "history")
+    old = base()
+    old["a_version"] = pv.A_VERSION - 1
+    write(hd, "2026-12-07.json", old)
+    assert pv.check_syntax(old, historic=True) == [] and pv.check_syntax(old) != []
+    assert [h["policy_id"] for h in pv.valid_history(hd)] == ["2026-12-07"]
+    p, prov = pv.resolve(date(2026, 12, 20), str(tmp_path / "missing.json"), hd)
+    assert prov["source"] == "fallback:previous" and p["policy_id"] == "2026-12-07"
+
+
+def test_topline_skips_short_rows(tmp_path):
+    f = tmp_path / "s.csv"
+    f.write_text("day,part,team_blend,champion_blend\n2026-12-15,prices,1.0,1.1\n2026-12-15,rl,2.0\n")
+    import subprocess
+    r = subprocess.run([sys.executable, tl.__file__, str(f), "--start", "2026-12-15"], capture_output=True, text=True)
+    assert r.returncode == 0 and "1 scored days" in r.stdout

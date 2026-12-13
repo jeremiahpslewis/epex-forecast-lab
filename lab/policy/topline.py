@@ -10,8 +10,8 @@ B = 0.35, and an always-valid empirical-Bernstein confidence sequence (Waudby-Sm
 the clipped block means at level alpha_k = 0.10 * 6 / (pi^2 k^2), k = A version. A block counts once its 7 calendar
 days have passed and at least 4 of them are scored; failed days are excluded, as in section 4.
 
-usage: python lab/policy/topline.py SCORES.csv [--a-col team_blend] [--c-col champion_blend] [--start 2026-12-10]
-       [--a-version 1] [--block 7]
+usage: python lab/policy/topline.py SCORES.csv [--a-col team_blend] [--c-col champion_blend] [--start 2026-12-15]
+       [--a-version 2] [--test-k 1] [--block 7]
 """
 from __future__ import annotations
 
@@ -79,8 +79,9 @@ def main() -> int:
     ap.add_argument("--a-col", default="team_blend")
     ap.add_argument("--c-col", default="champion_blend")
     ap.add_argument("--day-col", default="day")
-    ap.add_argument("--start", default="2026-12-10", help="first delivery day of the current A version")
-    ap.add_argument("--a-version", type=int, default=1)
+    ap.add_argument("--start", default="2026-12-15", help="first delivery day of the current A version")
+    ap.add_argument("--a-version", type=int, default=2)
+    ap.add_argument("--test-k", type=int, default=1, help="test number of the version (DESIGN 1b)")
     ap.add_argument("--block", type=int, default=7)
     a = ap.parse_args()
     start = date.fromisoformat(a.start)
@@ -91,7 +92,7 @@ def main() -> int:
                 continue
             try:
                 rows.append((date.fromisoformat(r[a.day_col]), float(r[a.a_col]) - float(r[a.c_col])))
-            except (KeyError, ValueError):
+            except (KeyError, ValueError, TypeError):   # short rows (residual load, rows before the team columns)
                 continue
     rows = [(d, x) for d, x in rows if d >= start and math.isfinite(x)]
     n = len(rows)
@@ -101,9 +102,9 @@ def main() -> int:
     if not bm:
         print("no complete block yet")
         return 0
-    al = alpha_k(a.a_version)
+    al = alpha_k(a.test_k)
     cs = eb_cs([m for _, m, _ in bm], al)
-    print(f"alpha_k = {al:.4f}, B = {B}, {len(bm)} complete blocks")
+    print(f"test number k = {a.test_k}, alpha_k = {al:.4f}, B = {B}, {len(bm)} complete blocks")
     print("| block from | days | mean d | clipped | CS lower | CS upper |")
     print("|---|---|---|---|---|---|")
     for (b0, m, k), (l, u) in zip(bm, cs):

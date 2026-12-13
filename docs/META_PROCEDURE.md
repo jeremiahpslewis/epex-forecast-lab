@@ -1,4 +1,4 @@
-# Weekly procedure of the meta step (EPEX META), A version 1
+# Weekly procedure of the meta step (EPEX META), A version 2
 
 This file is part of A (`docs/DESIGN.md` section 1b): changing it is a tier-2 change and starts a new A. It says what
 the weekly run reads, how it decides and how it logs. The rules it applies to itself here are stricter than the
@@ -27,7 +27,8 @@ then, it commits nothing and the policy in force stays.
      and naive, over the last 28 and the last 56 scored days (or the whole record if shorter), as differences against
      A;
    - the same split by day type: working days, Saturdays, Sundays and public holidays (DE), each compared only with
-     its own type;
+     its own type; and, across those, TSO-fallback nights (the input log's `checks.TSO_fallback` set: D-1's TSO wind
+     and solar were not published at the issue, and every run used figures through D-2) against full-input nights;
    - a robust view (MAE without each day's 5% largest absolute errors) and a tail view (the 5% largest errors alone),
      read separately; the top line stays the unadjusted MAE;
    - residual load against price: per day the residual-load MAE of each source (GW) next to its price MAE, and the
@@ -51,7 +52,8 @@ reading of the week. At most two windows change per week, and each by at most on
    current team forecast, has a mean below 0 and a 90% paired 7-day block-bootstrap interval whose upper end is below 0;
 3. it is negative in at least 3 of the last 4 complete 7-day blocks;
 4. it stays negative with the single most favourable day for c removed;
-5. it does not come from one day type only (negative on working days, and not positive beyond its interval on weekends);
+5. it does not come from one day type only (negative on working days, and not positive beyond its interval on weekends),
+   and it does not come from TSO-fallback nights only (negative on full-input nights);
 6. for a residual-load variant (`matched`, `matchedifs`): its residual-load MAE over the same days is not more than 5%
    worse than the champion's; a price gain with worse inputs is noted and not acted on;
 7. the criterion was pre-registered in `docs/META_LOG.md` at least one week earlier, naming c, w and the step.

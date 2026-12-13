@@ -20,8 +20,10 @@
    "const": 1
   },
   "a_version": {
-   "const": 1,
-   "description": "Version of A (charter, validator, meta-procedure). Changes only by a tier-2 change; the record of A restarts."
+   "type": "integer",
+   "minimum": 1,
+   "maximum": 2,
+   "description": "Version of A (charter, validator, meta-procedure). active.json carries the current version (2); history entries may carry earlier ones. Changes only by a tier-2 change; the record of A restarts."
   },
   "policy_id": {
    "type": "string",
