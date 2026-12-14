@@ -102,6 +102,50 @@ not the cause of the windy-day deficit. What remains is the forecast weather at 
 shrinks with short-lead weather on two of three days) and, on some days such as 12-13, the mapping at high wind
 regardless of the history it was trained on.
 
+## 7. Pricing: members, windows, the price-side inputs and a noon rerun (2026-12-14)
+
+**Bias of the champion by member and local window** (forecast minus price, ct/kWh, the six midnight days 12-10 to 12-15):
+
+| day | trees | Timestral | market | blend | 00-06 | 06-10 | 10-16 | 16-21 | 21-24 |
+|---|---|---|---|---|---|---|---|---|---|
+| 12-10 | +1.91 | +3.05 | +2.59 | +2.52 | −0.78 | +2.81 | +4.84 | +4.16 | +1.33 |
+| 12-11 | +0.06 | +0.91 | +1.52 | +0.83 | +1.78 | +1.28 | +1.41 | +0.11 | −1.65 |
+| 12-12 | +1.32 | +3.12 | +0.45 | +1.63 | +0.52 | +0.70 | +1.61 | +2.97 | +2.92 |
+| 12-13 | +1.67 | +1.51 | +1.58 | +1.59 | +2.13 | +3.13 | +1.33 | +0.74 | +0.37 |
+| 12-14 | +3.01 | +3.05 | +2.21 | +2.76 | +0.61 | +2.43 | +3.62 | +5.12 | +1.83 |
+| 12-15 | +1.87 | +1.00 | +1.83 | +1.57 | +0.29 | +0.92 | +1.27 | +3.52 | +2.33 |
+| mean | +1.64 | +2.11 | +1.70 | +1.82 | +0.76 | +1.88 | +2.35 | +2.77 | +1.19 |
+
+All three members are too high by similar amounts, so the bias is not a member's own fault; it points at an input or a
+level that all three share. It is largest in the afternoon and early evening (10-21).
+
+**Price-side inputs, midnight against noon for the same D.** The champion cuts prices, gas and TSO figures at D-1 23:45
+local at both gates, so the last known prices (all of D-1), the gas day used (D-1, the newest the cut keeps) and the end
+of Timestral's price context (D-1 23:45) are the same at both gates. The only gate difference on the price side is
+that gas day D-1's value is THE's preliminary "tomorrow" index at midnight and its "today" index at noon. Against the
+final values those differed by −0.6 to +0.3 EUR/MWh on these days. Gas itself fell steadily over the period, from 88.0
+EUR/MWh (gas day 12-03) to 73.3 (12-15). Each run prices D with gas day D-1, which was 0.3 to 3.5 EUR/MWh above gas day
+D. That pushes every member slightly upward at either gate (very roughly 0.1–0.5 ct/kWh in gas-marginal hours), but it
+is far smaller than the bias.
+
+**Noon rerun of two live days on the same inputs.** For D = 12-14 and 12-15 the issued midnight snapshot was copied, and
+every weather store's rows from D-2 12:00 UTC onward were replaced by the newest S3 runs published by D-1 10:00 UTC. That
+is the noon gate minus an hour, what a noon run would have read (S3 `latest` mode;
+`lab/harness/noon_equivalent_snapshot.py`). Prices, gas and TSO figures were left as issued, since both gates cut them
+at D-1 23:45. The champion then ran at `--gate noon`.
+
+| day | member | midnight (issued) MAE / bias | noon-equivalent MAE / bias |
+|---|---|---|---|
+| 12-14 | blend | 2.807 / +2.76 | 3.611 / +3.57 |
+| 12-14 | trees · Timestral · market bias | +3.01 · +3.05 · +2.21 | +3.93 · +3.68 · +3.09 |
+| 12-15 | blend | 1.680 / +1.57 | 1.497 / +1.37 |
+| 12-15 | trees · Timestral · market bias | +1.87 · +1.00 · +1.83 | +1.82 · +0.71 · +1.57 |
+
+With fresher weather the champion was just as biased on these two days: worse on 12-14, slightly better on 12-15. In the
+16-24 windows the noon-equivalent bias was +5.11 against +3.89 on 12-14, and +2.42 against +3.08 on 12-15. The positive
+bias of these days is therefore not a product of the midnight issue time. Caveat: the noon-equivalent weather is S3, and
+the training history is the S3 rebuild in both runs, so this compares the gates, not the weather sources.
+
 ## Reading
 
 S3 forecast weather that is lower than the API's is ruled out as the cause: S3 wind is, if anything, slightly higher, and
@@ -111,4 +155,6 @@ days the boosters underestimate wind by 2.5–3.4 GW, which the backtest also sh
 seasonal effect (December, high wind), the longer lead of the midnight gate (the backtest found the evening windows
 costliest) and noise; the 7-day block view of the forward record will. Section 5 adds that on two of the three windy days the forecast weather, not the mapping, carried the wind deficit. On
 the third the mapping did. Section 6 rules out the S3-rebuilt training history: a booster trained on the API history of
-the same 90 days does no better. What could still be checked is the zone weather in the skew backtest.
+the same 90 days does no better. What could still be checked is the zone weather in the skew backtest. Section 7 adds that all three price members share the bias and that a noon run on the same inputs
+would have been as biased, so the issue time is not the cause on these days. The open causes are the price models' level
+in a period of falling gas and calm prices, and the windy-day wind shortfall; neither is clearly an input fault.
