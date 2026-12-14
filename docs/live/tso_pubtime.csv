@@ -125,3 +125,10 @@ checked_utc,day,source,series,slots,of
 2026-12-14T21:53:17+00:00,2026-12-15,smard,wind_onshore,96,96
 2026-12-14T21:53:17+00:00,2026-12-15,smard,wind_offshore,96,96
 2026-12-14T21:53:17+00:00,2026-12-15,smard,solar,96,96
+2026-12-14T22:34:23+00:00,2026-12-15,energy-charts,wind_onshore,96,96
+2026-12-14T22:34:23+00:00,2026-12-15,energy-charts,wind_offshore,96,96
+2026-12-14T22:34:23+00:00,2026-12-15,energy-charts,solar,96,96
+2026-12-14T22:34:23+00:00,2026-12-15,energy-charts,load,96,96
+2026-12-14T22:34:23+00:00,2026-12-15,smard,wind_onshore,96,96
+2026-12-14T22:34:23+00:00,2026-12-15,smard,wind_offshore,96,96
+2026-12-14T22:34:23+00:00,2026-12-15,smard,solar,96,96
