@@ -122,17 +122,20 @@ level that all three share. It is largest in the afternoon and early evening (10
 **Price-side inputs, midnight against noon for the same D.** The champion cuts prices, gas and TSO figures at D-1 23:45
 local at both gates, so the last known prices (all of D-1), the gas day used (D-1, the newest the cut keeps) and the end
 of Timestral's price context (D-1 23:45) are the same at both gates. The only gate difference on the price side is
-that gas day D-1's value is THE's preliminary "tomorrow" index at midnight and its "today" index at noon. Against the
-final values those differed by −0.6 to +0.3 EUR/MWh on these days. Gas itself fell steadily over the period, from 88.0
-EUR/MWh (gas day 12-03) to 73.3 (12-15). Each run prices D with gas day D-1, which was 0.3 to 3.5 EUR/MWh above gas day
-D. That pushes every member slightly upward at either gate (very roughly 0.1–0.5 ct/kWh in gas-marginal hours), but it
-is far smaller than the bias.
+that at midnight gas day D-1 has not started yet, so its value can still move before it settles. In the issued midnight
+snapshots that value was above its final value on every day that can be checked: by +0.14, +0.34, +0.14, +0.25 and +0.61
+EUR/MWh for 12-10 and 12-12 to 12-15 (no snapshot of 12-11 is kept). A noon run would probably read a value closer to
+the final one, but this was not measured. Gas itself fell over the period, from 88.0 EUR/MWh (gas day 12-03) to 73.3
+(12-15). Each run prices D with gas day D-1 as it stood at issue, which was 0.5 to 3.5 EUR/MWh above gas day D's final
+value. That pushes every member somewhat upward at either gate (very roughly 0.1–0.5 ct/kWh in gas-marginal hours, a
+rough estimate, not a model run), which is well below the bias.
 
 **Noon rerun of two live days on the same inputs.** For D = 12-14 and 12-15 the issued midnight snapshot was copied, and
 every weather store's rows from D-2 12:00 UTC onward were replaced by the newest S3 runs published by D-1 10:00 UTC. That
 is the noon gate minus an hour, what a noon run would have read (S3 `latest` mode;
 `lab/harness/noon_equivalent_snapshot.py`). Prices, gas and TSO figures were left as issued, since both gates cut them
-at D-1 23:45. The champion then ran at `--gate noon`.
+at D-1 23:45; the gas value of D-1 is therefore the midnight one in both runs, so the rerun does not test the small gas
+difference between the gates. The champion then ran at `--gate noon`.
 
 | day | member | midnight (issued) MAE / bias | noon-equivalent MAE / bias |
 |---|---|---|---|
