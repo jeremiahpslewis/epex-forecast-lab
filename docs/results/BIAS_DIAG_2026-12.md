@@ -78,6 +78,30 @@ an API history for the same period (the slow historical-forecast API) and compar
 wind every variant stays about 3–3.6 GW low, because the TSO's own day-ahead forecast, which the boosters learn, was low
 on 12-10 and 12-12.
 
+## 6. S3 against API training history for the wind booster (2026-12-14)
+
+Does the S3-rebuilt training history make the wind mapping weaker? Over 90 days, 2026-09-09 to 12-07, the grid weather
+was fetched once from the free historical-forecast API (three 30-day requests just after the 00:00 UTC reset, 26–84 s
+each), the host the fork's stores were built from. Two DE wind boosters were trained the app's way
+(`generation_features`, the same LightGBM parameters and rounds, TSO day-ahead wind as target) on that same window: one on
+the S3 store history and one on the API history. Each predicted the three windy days. Script:
+`lab/harness/wind_booster_history_test.py`. A 90-day booster is not the champion's 540-day one, so the comparison between
+the two is what matters, not the levels.
+
+The two histories have the same mean hub-height wind over the window (S3 21.66 km/h, API 21.52, +0.14). Wind error
+against TSO day-ahead wind, GW:
+
+| day | S3-trained, issued S3 forecast | API-trained, issued S3 forecast | S3-trained, short-lead | API-trained, short-lead |
+|---|---|---|---|---|
+| 12-10 | −3.56 | −3.94 | −1.35 | −1.93 |
+| 12-12 | −1.67 | −1.57 | +0.20 | +0.85 |
+| 12-13 | −2.37 | −2.99 | −2.70 | −3.28 |
+
+The API-trained booster is no better; on most cells it is slightly worse. The S3-rebuilt training history is therefore
+not the cause of the windy-day deficit. What remains is the forecast weather at the midnight lead (section 5: the deficit
+shrinks with short-lead weather on two of three days) and, on some days such as 12-13, the mapping at high wind
+regardless of the history it was trained on.
+
 ## Reading
 
 S3 forecast weather that is lower than the API's is ruled out as the cause: S3 wind is, if anything, slightly higher, and
@@ -86,6 +110,5 @@ days the boosters underestimate wind by 2.5–3.4 GW, which the backtest also sh
 (−1.2 GW). On a day with correct inputs (12-14) the price models are still too high. Five days do not separate a
 seasonal effect (December, high wind), the longer lead of the midnight gate (the backtest found the evening windows
 costliest) and noise; the 7-day block view of the forward record will. Section 5 adds that on two of the three windy days the forecast weather, not the mapping, carried the wind deficit. On
-the third the mapping did, which leaves the training history possible but unproven. What could still be checked: a
-booster retrained on an API history for the same period (the slow historical-forecast API), and the zone weather in the
-skew backtest.
+the third the mapping did. Section 6 rules out the S3-rebuilt training history: a booster trained on the API history of
+the same 90 days does no better. What could still be checked is the zone weather in the skew backtest.
