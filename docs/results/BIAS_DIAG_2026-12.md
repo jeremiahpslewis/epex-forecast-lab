@@ -1,0 +1,66 @@
+# The positive price bias of the first midnight days (diagnosis, 2026-12-13/14)
+
+On every one of the first five midnight-issued days, 2026-12-10 to 12-14, the champion forecast too high: +2.52, +0.83,
++1.63, +1.59 and +2.76 ct/kWh, on calm days with mean prices of 15 to 20 ct/kWh. The coordinator asked whether this is an
+input problem, since it coincides with the switch to S3 weather and the S3-rebuilt training history. Nothing live was
+changed for this note.
+
+## 1. Which input carries the residual-load error
+
+The champion's base boosters against the TSO day-ahead figures, which are the boosters' training target (GW, mean over
+the day; 12-11 cannot be scored because its onshore wind and solar were never published):
+
+| day | TSO wind (GW) | load | wind | solar | residual load (trees) |
+|---|---|---|---|---|---|
+| 12-10 | 34.1 | −0.30 | −3.42 | +0.41 | +2.72 |
+| 12-12 | 21.4 | −0.32 | −2.55 | +0.03 | +2.19 |
+| 12-13 | 31.0 | −1.37 | −2.50 | −0.07 | +1.19 |
+| 12-14 | 17.6 | +1.84 | +1.47 | +0.14 | +0.24 |
+
+On the three windy days the underestimated wind carries all of the residual-load error, and the price errors have the
+same sign. On 12-14 the residual load was nearly right and the price was still 2.8 too high, so that day's error is in
+the price models, not the inputs. Against the realised figures (energy-charts public_power) the TSO's own day-ahead wind
+was too low as well, by −3.6, −2.6 and −0.1 GW on 12-10, 12-12 and 12-13, mostly onshore, and the champion's wind was
+−7.1, −5.1 and −2.7 GW below the realised wind.
+
+## 2. Is the S3 weather lower than the API's?
+
+No. For the same vintage and valid hours (12-01 to 12-06; the nightly S3 grid previous-runs files against the
+previous-runs API vintages fetched on 12-08), S3 wind at 120 m is slightly higher than the API's, by +0.2 to +0.9 km/h
+(2–7 %) for d1, d2 and d3; temperature agrees; shortwave radiation is higher by +5 to +9 W/m² (about 25 %). The S3 wind
+the champion received on the issue nights agrees with the later short-lead S3 values for the same hours (−1.4, +1.1,
+−0.4, +0.1 and 0.0 km/h for 12-10 to 12-14). A direct comparison of the live days with API forecasts could not be made:
+the free API was rate-limited in the evening and reset connections just after its 00:00 UTC reset.
+
+## 3. Skew backtest: S3 against API weather in the forecast window
+
+The champion at the midnight gate on three stored days, once with API grid vintages and once with S3 grid vintages
+(s3_weather.py vintage, the bucket's per-run files), everything else equal (zones on API vintages, S3 training history):
+
+| day | MAE API → S3 | price bias API → S3 | wind error (GW) API → S3 |
+|---|---|---|---|
+| 11-10 | 4.117 → 4.167 | −3.63 → −3.53 | −0.29 → −0.53 |
+| 11-13 | 1.643 → 1.550 | +0.44 → +0.13 | +0.14 → +0.20 |
+| 11-16 | 3.022 → 3.270 | −2.99 → −3.26 | −1.12 → −0.64 |
+
+The S3 grid changes the MAE by about +0.07 on average and does not push the price bias up. Three days are few; the S3
+per-run reads are slow (about 14 minutes for nine days of the grid), so a wider sample, and the zone stores, can be added
+over the coming days. In the full Sep–Nov backtest at the midnight gate (27 days, S3 training history, API vintages) the
+champion's wind error was +0.54 GW, its residual load −1.41 GW and its price bias −0.73 on average. The daily wind
+errors ranged from −5.3 to +6.0 GW, and on the windiest days (TSO wind above 30 GW) they averaged about −1.2 GW.
+
+## 4. The noon record on API weather
+
+On the calm days of the old 09:10 record (11-28, 11-29, 12-01, 12-02; mean prices 19 to 24 ct/kWh, API weather, the
+fork's API history) the champion's price bias was +0.38, −0.16, −0.66 and −0.96, and its wind error +1.0, −2.5, 0.0 and
+−0.8 GW. There is no consistent sign there.
+
+## Reading
+
+S3 forecast weather that is lower than the API's is ruled out as the cause: S3 wind is, if anything, slightly higher, and
+swapping it into the backtest does not raise the price bias. The bias of the first midnight days has two parts. On windy
+days the boosters underestimate wind by 2.5–3.4 GW, which the backtest also shows at high wind, though more weakly
+(−1.2 GW). On a day with correct inputs (12-14) the price models are still too high. Five days do not separate a
+seasonal effect (December, high wind), the longer lead of the midnight gate (the backtest found the evening windows
+costliest) and noise; the 7-day block view of the forward record will. What could still be checked: S3 against API in
+the training history itself, which needs the slow historical-forecast API, and the zone weather in the skew backtest.
