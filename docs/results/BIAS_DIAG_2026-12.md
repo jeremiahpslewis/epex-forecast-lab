@@ -55,6 +55,29 @@ On the calm days of the old 09:10 record (11-28, 11-29, 12-01, 12-02; mean price
 fork's API history) the champion's price bias was +0.38, −0.16, −0.66 and −0.96, and its wind error +1.0, −2.5, 0.0 and
 −0.8 GW. There is no consistent sign there.
 
+## 5. Weather or mapping? The wind booster on short-lead weather
+
+To separate the weather→wind-power mapping from the forecast weather, the champion was rerun on each windy day's issue
+snapshot with D's grid weather (D-1 21:00 to D 03:00 UTC, 31 hours) replaced by the short-lead S3 values that later
+nightly fetches stored for the same hours. These are the nearest to realised weather that we hold; realised hub-height
+wind itself is not available to the lab. Everything else stayed as issued. Unmodified, the same rerun reproduces the
+issued forecast (blend mean 20.63 against 20.6 issued on 12-10).
+
+| day | TSO DA wind | realised wind | booster on issued forecast | booster on short-lead weather | remaining vs TSO DA |
+|---|---|---|---|---|---|
+| 12-10 | 34.1 | 37.7 | 30.7 (−3.42) | 34.1 | +0.05 |
+| 12-12 | 21.4 | 24.0 | 18.9 (−2.55) | 20.8 | −0.61 |
+| 12-13 | 31.0 | 31.1 | 28.5 (−2.50) | 28.0 | −3.03 |
+
+GW, daily means. On 12-10 and 12-12 most or all of the deficit came from the forecast weather, although the mean grid
+wind changed by only +1.1 and +0.6 km/h. The booster is sensitive to where the wind sits on the grid, not only to its
+mean. On 12-13 the deficit stays with good weather, so on that day the mapping itself underestimates by about 3 GW. With
+three days the evidence does not single out the S3-rebuilt training history: the mapping was right on one windy day
+(12-10, TSO wind 34 GW) and short on another (12-13, 31 GW). A test of the training history would retrain the boosters on
+an API history for the same period (the slow historical-forecast API) and compare on these days. Against the realised
+wind every variant stays about 3–3.6 GW low, because the TSO's own day-ahead forecast, which the boosters learn, was low
+on 12-10 and 12-12.
+
 ## Reading
 
 S3 forecast weather that is lower than the API's is ruled out as the cause: S3 wind is, if anything, slightly higher, and
@@ -62,5 +85,7 @@ swapping it into the backtest does not raise the price bias. The bias of the fir
 days the boosters underestimate wind by 2.5–3.4 GW, which the backtest also shows at high wind, though more weakly
 (−1.2 GW). On a day with correct inputs (12-14) the price models are still too high. Five days do not separate a
 seasonal effect (December, high wind), the longer lead of the midnight gate (the backtest found the evening windows
-costliest) and noise; the 7-day block view of the forward record will. What could still be checked: S3 against API in
-the training history itself, which needs the slow historical-forecast API, and the zone weather in the skew backtest.
+costliest) and noise; the 7-day block view of the forward record will. Section 5 adds that on two of the three windy days the forecast weather, not the mapping, carried the wind deficit. On
+the third the mapping did, which leaves the training history possible but unproven. What could still be checked: a
+booster retrained on an API history for the same period (the slow historical-forecast API), and the zone weather in the
+skew backtest.
