@@ -92,7 +92,8 @@ backtest days). The new rows start with 2026-12-10, scored on the evening of 202
 | 2026-12-14 (Mon) | 15.226 | 2.879 | 2.807 | 2.807 | 2.639 | 2.551 | 2.254 | +0.000 | 12-12 21:55 | full TSO inputs, all five ok; actual mean 20.0, champion +2.8 too high, worst 16-21; upstream best of the day; RL of 12-13: champion trees +1.19 GW; `docs/live/eval_2026-12-14.md` |
 | 2026-12-15 (Tue) | 9.884 | 1.591 | 1.680 | 1.680 | 1.690 | 1.713 | 2.604 | +0.000 | 12-13 21:55 | full TSO inputs, all five ok; first day under policy 2026-12-13 (= champion blend); calm, actual mean 16.4, champion +1.6 too high, mostly after 16:00; app best of the day; RL of 12-14: champion trees +0.24 GW; `docs/live/eval_2026-12-15.md` |
 | 2026-12-16 (Wed) | 4.526 | 1.990 | 1.948 | 1.948 | 1.942 | 2.009 | 1.876 | +0.000 | 12-14 21:53 | full TSO inputs, all five ok; calm, actual mean 15.1, champion +1.9 too high, rising to +3.0 after 21:00; upstream best of the day; RL of 12-15: champion trees +2.30 GW; naive filled from the model store (scratch score copy lacked 12-09); `docs/live/eval_2026-12-16.md` |
-| 2026-12-17 (Thu) | | | | | | | | | 12-15 21:54 | full TSO inputs, all five ok |
+| 2026-12-17 (Thu) | 2.558 | 1.896 | 2.087 | 2.087 | 2.325 | 2.310 | 1.745 | +0.000 | 12-15 21:54 | full TSO inputs, all five ok; actual mean 17.3, champion +2.0 too high, almost all of it an evening peak about 6 ct/kWh too high (16-21 MAE 5.2); upstream best of the day; RL of 12-16: champion trees +3.46 GW (load +2.0); `docs/live/eval_2026-12-17.md` |
+| 2026-12-18 (Fri) | | | | | | | | | 12-16 21:54 | full TSO inputs, all five ok |
 
 Members on 2026-11-29: app 1.013 / 1.000 / 1.027; champion 0.992 / 0.977 / 1.009; `matched` 0.966 / 0.914 / 0.966.
 Residual load 2026-11-28 (GW MAE): champion trees 2.05, mixed 1.35; `matched` trees 1.62, mixed 1.59.
