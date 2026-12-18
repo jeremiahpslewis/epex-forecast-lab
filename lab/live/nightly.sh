@@ -173,7 +173,7 @@ if [ "$DRY" = 0 ]; then
 fi
 # which runs produced a forecast: the input log's runs_ok, not the processes' exit codes (the harness exits 0 when a day
 # fails; it logs the failure instead). Every report of the night quotes this line.
-log "runs_ok: $(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['runs_ok'])" "$OUT/input_log_$D.json" 2>/dev/null || echo unknown)"
+log "runs_ok: $(python3 -c "import json,sys; j=json.load(open(sys.argv[1])); print(j['runs_ok'], ('inputs held: ' + str(j['inputs_held'])) if j.get('inputs_held') else '')" "$OUT/input_log_$D.json" 2>/dev/null || echo unknown)"
 log "issue done"
 [ "$DRY" = 1 ] || timeout 300 python3 "$LAB/lab/live/tso_pubtime.py" --day "$TSO_DAY" || log "tso_pubtime probe failed (record only)"
 fi

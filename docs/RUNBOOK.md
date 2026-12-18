@@ -74,6 +74,16 @@ Steps and budgets (each process at most 20 minutes; the whole cycle well inside 
    with "TSO wind/solar through D-2 23:45 only: late publication". The series are never patched in later. If a run fails
    under the fallback, whatever ran is issued and the team forecast follows the usual policy fallbacks. Any other abort
    is not retried by the script; the 23:30 Berlin watchdog reruns the cycle.
+   **Neighbour-zone prices** (coordinator, 2026-12-18). On 12-18 energy-charts answered 404 for NL's prices of D-1, and
+   the champion, both shadows and upstream stopped at the leak check, which wants every zone's prices to end exactly at
+   the cutoff. Now, if a zone other than DE ends before the cutoff but is complete for D-2, `live_forecast.py` fills its
+   missing D-1 quarter hours with its D-2 price at the same local quarter hour, in the run's snapshot
+   (`$LAB_SP/live/<D>/stores`) only, never in the persistent stores, so the next fetch still asks for the real day. DE is
+   never filled, a zone that lacks D-2 as well is left as it is (the runs then stop as before), and the leak check and
+   every other input check stay strict. The input log carries `checks.neighbour_price_hold` and `inputs_held` (next to
+   `runs_ok`, which stays a dict of booleans), the note opens with "Neighbour-zone prices held: <zones>", every forecast
+   CSV header says which zones were held, and `nightly.sh` prints the held zones on its `runs_ok` line.
+   `--no-hold-neighbour-prices` turns the fill off. Test: `tests/test_lab_neighbour_hold.py`.
    **Publication-time record** (coordinator, 2026-12-10): `lab/live/tso_pubtime.py --day <D-1>` appends to
    `docs/live/tso_pubtime.csv` how many quarter hours of D-1 energy-charts and SMARD serve for each TSO series (counts and
    times, no values). `nightly.sh` calls it at the start of the cycle and after the issue; the session runs it again at

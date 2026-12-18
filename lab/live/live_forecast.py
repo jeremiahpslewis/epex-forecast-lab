@@ -118,6 +118,55 @@ def read_store(path):
     return df.dropna()
 
 
+def hold_neighbour_prices(d: date, st: str, hold: bool = True) -> dict:
+    """neighbour-zone price fallback (coordinator, 2026-12-18, after energy-charts answered 404 for NL's prices of 12-19
+    and the champion, both shadows and upstream stopped at the leak check): a zone other than DE whose prices end before
+    the cutoff (D-1 23:45 local) but are complete for D-2 gets its missing D-1 quarter hours filled with D-2's price at
+    the same local quarter hour, in this run's snapshot `st` only (never in the persistent $LAB_SP/live/stores, so the
+    next fetch still asks for the real day). DE is never filled, and a zone that lacks D-2 as well is left as it is
+    (the leak check then stops the runs as before). Every other input keeps its strict check. Returns {zone: record}
+    for each zone that ended before the cutoff, held or not; an empty dict when all zones were complete."""
+    D1, D2 = day_index(d - timedelta(days=1)), day_index(d - timedelta(days=2))
+    cutoff = D1[-1]
+    out = {}
+    for fn in sorted(os.listdir(st)):
+        if not (fn.startswith("prices_v3_") and fn.endswith(".json.gz")) or fn == "prices_v3_DE_LU.json.gz":
+            continue
+        zone, path = fn[len("prices_v3_"):-len(".json.gz")], f"{st}/{fn}"
+        raw = pd.read_json(path, compression="gzip")
+        s = read_store(path)["price"]
+        last = s.index.max()
+        if last >= cutoff:
+            continue
+        rec = {"last_before_utc": str(last), "cutoff_utc": str(cutoff)}
+        missing = D1[~D1.isin(s.index)]
+        if not hold:
+            out[zone] = rec | {"held": False, "reason": "hold disabled (--no-hold-neighbour-prices)"}
+            continue
+        if not D2.isin(s.index).all():
+            out[zone] = rec | {"held": False, "reason": "D-2 incomplete as well: not held"}
+            continue
+        # D-2 by local wall-clock time; a D-1 slot with no twin on D-2 (the DST days) takes the nearest earlier one
+        d2 = pd.Series(s.loc[D2].to_numpy(float), index=D2.tz_convert(TZ).tz_localize(None))
+        d2 = d2[~d2.index.duplicated(keep="first")].sort_index()
+        want = missing.tz_convert(TZ).tz_localize(None) - pd.Timedelta(days=1)
+        vals = d2.reindex(want, method="ffill").bfill().to_numpy(float)
+        assert np.isfinite(vals).all() and len(vals) == len(missing)
+        if pd.api.types.is_integer_dtype(raw.index.dtype):   # as the app's store reads it: epoch ms or naive UTC
+            raw.index = pd.to_datetime(raw.index, unit="ms")
+        elif raw.index.tz is not None:
+            raw.index = raw.index.tz_convert("UTC").tz_localize(None)
+        add = pd.DataFrame({"price": vals}, index=missing.tz_convert("UTC").tz_localize(None)).reindex(columns=raw.columns)
+        new = pd.concat([raw[~raw.index.isin(add.index)], add]).sort_index()   # a NaN row of D-1 on disk is replaced
+        tmp = f"{path}.tmp.gz"
+        new.to_json(tmp, compression="gzip")
+        os.replace(tmp, path)
+        assert read_store(path)["price"].index.max() == cutoff
+        out[zone] = rec | {"held": True, "slots_held": int(len(missing)),
+                           "rule": "D-1 slots missing at fetch = D-2 price at the same local quarter hour (snapshot only)"}
+    return out
+
+
 def sha256(path):
     return hashlib.sha256(open(path, "rb").read()).hexdigest()
 
@@ -314,6 +363,8 @@ def main():
                                        "gate - 8 min (team members) and gate - 15 min (shadows); dry run: fetch end + 15 min")
     ap.add_argument("--tso-through-d2", action="store_true",
                     help="FALLBACK (coordinator's decision per night): issue even if D-1's TSO figures are not yet published")
+    ap.add_argument("--no-hold-neighbour-prices", action="store_true",
+                    help="do not fill a neighbour zone's missing D-1 prices with its D-2 prices (default: fill and label)")
     ap.add_argument("--gate", choices=("midnight", "noon"), default="midnight",
                     help="issue time: midnight = D-1 00:00 Berlin (default), noon = D-1 12:00 Berlin (the old gate, replays)")
 
@@ -372,7 +423,15 @@ def main():
     print(f"[{datetime.now(timezone.utc):%H:%M:%S}Z] fetch done in {t_fetch - t0:.0f}s; weather sources: "
           + ", ".join(f"{k}={v.get('source')}" for k, v in flog["weather"].items()), flush=True)
 
-    # 2) checks
+    # 2) checks; first the neighbour-zone price fallback on the snapshot (DE and every other input stay strict)
+    held = hold_neighbour_prices(d, f"{out}/stores", hold=not a.no_hold_neighbour_prices)
+    hold_rec = f"{out}/neighbour_price_hold.json"   # a --skip-fetch rerun on a snapshot filled earlier keeps the label
+    if held:
+        atomic_write(hold_rec, json.dumps(held, indent=1))
+    elif os.path.exists(hold_rec):
+        held = json.load(open(hold_rec))
+    if held:
+        print(f"neighbour-zone prices short of the cutoff: {json.dumps(held)}", flush=True)
     chk = check_inputs(d, out, a.tso_through_d2)
     D_last = day_index(d)[-1]
     short = {k for k, v in flog["weather"].items() if "last" in v and pd.Timestamp(v["last"]) < D_last}
@@ -389,6 +448,8 @@ def main():
         atomic_write(f"{out}/fetch_log.json", json.dumps(flog, indent=1, default=str))
         chk = check_inputs(d, out, a.tso_through_d2)
         chk["emergency_weather"] = filled
+    if held:
+        chk["neighbour_price_hold"] = held
     print(json.dumps(chk, indent=1), flush=True)
     if chk["errors"]:
         sys.exit("ABORT: " + "; ".join(chk["errors"]))
@@ -587,7 +648,9 @@ def main():
     def header(role):
         return (f"# DE day-ahead forecast for {d} ({label}), ct/kWh, 96 local quarter hours; {role}\n"
                 f"# issued {datetime.now(timezone.utc).isoformat(timespec='seconds')} UTC, gate {gate} UTC\n"
-                f"# weather per store (source: s3 = Open-Meteo open-data bucket, the standing source since 2026-12-07; primary = api.open-meteo.com, fallback = previous-runs-api same request, stored = earlier fetch): {wsrc}\n")
+                + (f"# neighbour-zone prices HELD (D-1 = D-2, same local quarter hour): {', '.join(z for z, v in held.items() if v['held'])}\n"
+                   if any(v["held"] for v in held.values()) else "")
+                + f"# weather per store (source: s3 = Open-Meteo open-data bucket, the standing source since 2026-12-07; primary = api.open-meteo.com, fallback = previous-runs-api same request, stored = earlier fetch): {wsrc}\n")
 
     for name, df in frames.items():
         atomic_write(f"{out}/forecast_{d}_{name}.csv", header(roles[name]) + df.to_csv(index=False))
@@ -610,7 +673,7 @@ def main():
            "day": str(d), "gate_utc": str(gate), "started_utc": started.isoformat(timespec="seconds"),
            "finished_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
            "runtime_s": {"fetch": round(t_fetch - t0, 1), **secs, "total": round(time.time() - t0, 1)},
-           "runs_ok": ok, "team_forecast_source": team, "gate_kind": a.gate,
+           "runs_ok": ok, "inputs_held": {f"prices_{z}": v["held"] for z, v in held.items()}, "team_forecast_source": team, "gate_kind": a.gate,
            "policy": {k: prec.get(k) for k in ("source", "policy_id", "policy_sha256", "provenance", "weights_used", "fallbacks",
                                                "members_from")}, "checks": chk,
            "fetch": {k: v for k, v in flog.items() if k != "requests"}, "n_requests": len(flog.get("requests", [])),
@@ -624,6 +687,10 @@ def main():
           f"- forecasts ok: {ok}; team forecast = {team}",
           f"- policy: {policy_run.fallback_note(prec)}",
           f"- DE prices: last {chk['DE_price_last']} UTC (fetched {flog['prices'].get('DE', {}).get('fetched_utc')})",
+          *([f"- **neighbour-zone prices short of the cutoff at fetch:** " + "; ".join(
+              f"{z} last {v['last_before_utc']} UTC, " + (f"HELD: {v['slots_held']} D-1 quarter hours = D-2 at the same local time (snapshot only)"
+                                                          if v["held"] else f"not held ({v['reason']})")
+              for z, v in held.items())] if held else []),
           f"- TSO wind/solar/load (complete rows): last {chk['TSO_last_complete']} UTC (fetched {flog.get('generation', {}).get('fetched_utc')})",
           f"- energy-charts serving for D at fetch: " + ", ".join(f"{k} {v.get('slots_on_D')} slots ({v.get('fetched_utc')})" for k, v in pub.items()),
           f"- gas (THE, DE store): gas day D-1 present at fetch: {chk['gas_day_D-1_present']}; gas day D present: {chk['gas_day_D_present']} (champion cuts it, app keeps it); last valid {chk['gas_last_valid']} UTC (fetched {flog['gas'].get('DE', {}).get('fetched_utc')})",
@@ -669,7 +736,11 @@ def main():
                  f"**TSO wind/solar through D-2 23:45 only: late publication.** D-1's TSO day-ahead figures were not complete "
                  f"on energy-charts at the fetch ({flog.get('fetch_start_utc')} .. {flog.get('fetch_end_utc')} UTC); every run "
                  f"used the TSO figures through D-2 23:45, and they are not patched in later.\n\n")
-    atomic_write(note, f"# {label}: DE day-ahead forecast for {d}\n\n{tso_label}Team forecast: **{team}** "
+    held_z = sorted(z for z, v in held.items() if v["held"])
+    hold_label = ("" if not held_z else
+                  f"**Neighbour-zone prices held: {', '.join(held_z)}.** Their D-1 prices were not served at the fetch; every run "
+                  f"used D-2's prices at the same local quarter hour in their place (snapshot only; DE prices complete).\n\n")
+    atomic_write(note, f"# {label}: DE day-ahead forecast for {d}\n\n{tso_label}{hold_label}Team forecast: **{team}** "
                        f"(`{ro}/team_forecast_{d}.csv`). Runs ok: {ok}. Runtime (s): {log['runtime_s']}.\n\n"
                        "Files (in the scratch directory, not in the repo; the data repository holds copies) and SHA-256:\n\n"
                        + "".join(f"- `{h}`  `{ro}/{fn}`\n" for fn, h in sums.items())
