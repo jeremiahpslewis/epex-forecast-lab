@@ -424,8 +424,10 @@ def main():
           + ", ".join(f"{k}={v.get('source')}" for k, v in flog["weather"].items()), flush=True)
 
     # 2) checks; first the neighbour-zone price fallback on the snapshot (DE and every other input stay strict)
-    held = hold_neighbour_prices(d, f"{out}/stores", hold=not a.no_hold_neighbour_prices)
     hold_rec = f"{out}/neighbour_price_hold.json"   # a --skip-fetch rerun on a snapshot filled earlier keeps the label
+    if not a.skip_fetch and os.path.exists(hold_rec):
+        os.remove(hold_rec)   # a fresh fetch replaced the snapshot: an earlier night's hold label no longer applies
+    held = hold_neighbour_prices(d, f"{out}/stores", hold=not a.no_hold_neighbour_prices)
     if held:
         atomic_write(hold_rec, json.dumps(held, indent=1))
     elif os.path.exists(hold_rec):
