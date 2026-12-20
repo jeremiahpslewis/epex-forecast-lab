@@ -112,3 +112,78 @@ far as the meta step goes. Other items wait for the midnight-gate record.
    0.05 from `champion.blend`; (b) `matched.blend` in window 21-24, step 0.05 from `champion.blend`. `matchedifs` is
    not pre-registered: its window differences were close to `matched`'s on all three days, and one candidate per
    window keeps the number of comparisons small.
+
+## 2026-12-20: weekly run
+
+**Record of the week.** The midnight run issued D = 2026-12-15 to 12-21 (seven nights), each resolving policy
+`2026-12-13` from `active`; D = 12-14 resolved `2026-12-07`, as intended. Six nights are scored (12-14 to 12-19 in
+full; 12-20 for the app only). On D = 12-20 the champion, both shadows and upstream failed because the NL prices of D-1
+were missing (DAILY added a labelled hold of a neighbour zone's missing prices from D-2, 8865356). The team forecast
+fell back to `app.blend` in every window, as `apply.py` prescribes. No night was a TSO-fallback night.
+
+**Pre-registered criteria of 2026-12-13, verdicts.**
+1. Policy `2026-12-13` from `active` with no fallback, and team equal to `champion_blend`: resolution met on all
+   seven nights; no fallback and team equal to the champion met on six of seven (bit-identical on 12-15 to 12-19 and
+   12-21). Not met on 12-20, where the champion did not issue and the window fallback to the app was taken.
+2. Shadows issue every night: not met. They failed on 12-13 (their own diagnostic) and 12-20 (the common failure
+   above), 2 of the 11 nights from D = 12-10. The 5% rule of the procedure is breached, as pre-registered. Its only
+   consequence in the procedure is permission to switch a shadow off; I do not use it, because the shadows carry no
+   weight, cost no needed compute, and the 12-20 failure hit the champion as well. Failures that also hit the champion
+   are counted separately from here on.
+3. Weight candidates (`matched.blend` in 16-21 and 21-24): not due before the run of 2027-01-10.
+
+**Top line.** A version 2, D = 2026-12-15 onward: 5 scored days (12-15 to 12-19), d_t = 0 on every one, no complete
+block. D = 12-20 is excluded and logged: the comparator did not issue, so d_t is not defined. A2 has not departed from
+the champion policy. Its weights stayed at 1 on `champion.blend`, and the 12-20 fallback is the champion policy's own
+fallback, so A2 still makes no claim and spends no α.
+
+**Diagnostics** (the midnight record, D = 12-10 to 12-19: 10 champion days, 9 shadow days; window MAE difference
+against the champion on the same days, ct/kWh):
+
+| run | day | 00-06 | 06-10 | 10-16 | 16-21 | 21-24 | days better |
+|---|---|---|---|---|---|---|---|
+| champion (MAE) | 1.861 | 1.165 | 1.794 | 1.968 | 2.755 | 1.635 | |
+| `matched` | −0.071 | −0.026 | −0.066 | −0.105 | −0.207 | +0.127 | 6 of 9 |
+| `matchedifs` | −0.055 | −0.008 | −0.083 | −0.074 | −0.161 | +0.104 | 5 of 9 |
+| app | −0.005 | +0.011 | −0.001 | +0.025 | −0.070 | +0.009 | 4 of 10 |
+| upstream | +0.219 | +0.253 | −0.064 | +0.177 | +0.147 | +0.734 | 5 of 10 |
+
+`matched`'s day lead shrank from −0.18 (3 days) to −0.07 (9 days); without 12-10 it is −0.02. In 21-24, one of the two
+pre-registered windows, it is now worse than the champion (+0.127). That is no decision: there are no 28 days and no
+complete blocks, and the criteria are scored from 2027-01-10 as registered.
+
+**Residual load against price.** The champion's residual-load load component, against the TSO day-ahead load (GW,
+bias): −0.30 (Thu 12-10), −0.32 (Sat 12-12), −1.37 (Sun 12-13), then on working days +1.84 (Mon 12-14), +1.01, +2.02,
++3.36, +2.82 (Fri 12-18), and −0.25 on Sat 12-19. Wind was the other part (−3.4 to −2.5 GW on the windy days 12-10 to
+12-13, +0.03 on 12-17). The price bias followed: positive on nine days in a row through 12-18, near zero on 12-19
+(`docs/results/BIAS_DIAG_2026-12.md`, DAILY's evaluations). The bias is shared by all three members and by both
+shadows, whose load component is the same model. A weekday-only rise through the week before Christmas fits falling
+industrial load that the load model does not see.
+
+**Research: the load model's calendar** (agenda, new item). The app's residual-load and Timestral models see
+`weekday`, `holiday` (the share of German states with a public holiday), `ts`, `slot` and the sun's position
+(`predictor/model/auxdatastore.py`, `residualload.py`). Nothing marks 24 and 31 December or the working days between
+Christmas and New Year, which are not public holidays. The sun's position near the solstice is almost the same on
+12-15 and 12-29. The 540-day training window holds a single earlier Christmas (2025), so even a new calendar feature
+would learn from one example. Conclusion (a sharper value estimate, section 6): tier 1 cannot help, because every member
+and both shadows share the load input, and no weight can move before 2027-01-07. A holiday-period calendar for the
+load model is a tier-2 change worth about 10 working days a year; if the bias on those days is 1–2 ct/kWh, that is
+roughly 0.03–0.05 ct/kWh of annual MAE. It could not be built, screened and registered as a shadow in time for this
+Christmas, so it goes on the agenda, and the question waits for the evidence below. The champion is the comparator
+and has the same blind spot, so the top line is not affected.
+
+**Decision.** No change. No source has 28 days of record at the midnight gate, so no rule can fire, and no new policy
+file is written.
+
+**Questions to the owner.** None. The only tier-2 matter (a holiday-period load calendar) cannot affect this Christmas,
+and its evidence is one week; it is pre-registered below and goes to the owner on 2027-01-03 if the criterion holds.
+
+**Pre-registered for the runs of 2026-12-27 and 2027-01-03.**
+1. Holiday load (diagnostic; scored on 2027-01-03): the champion's load bias (`champion_rl_base_tso_load_GW`, forecast
+   minus TSO) averages above +2 GW over the working days D = 12-21, 12-22, 12-23, and above +3 GW over D = 12-28,
+   12-29, 12-30. If both hold, the holiday-period calendar moves to rank 2 on the agenda and is put to the owner as a
+   tier-2 question on 2027-01-03. If neither holds, it is closed for this year as unsupported.
+2. Operational, each night: the policy resolves from `active` with no fallback, and the team forecast equals
+   `champion_blend` whenever the champion issues. Shadow failures are counted in two groups: their own, and those
+   shared with the champion.
+3. The weight candidates of 2026-12-13 stand unchanged, scored from 2027-01-10.
