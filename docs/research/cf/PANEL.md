@@ -49,6 +49,30 @@ vintages, for the December part of the persisted weather archive, and for the li
 December is ICON-led, December inputs are IFS-only. CF sessions looking at a December level or shape error should test
 this break before anything else.
 
+## Weather model mix per day
+
+The S3 frames carry no per-row model tag, so `model_mix.py` reconstructs which model supplied each hour of D for the
+DE points from run listings and meta.json (the first model in BLEND order with a run the picker would choose). The
+result goes into each manifest (`weather_model_mix_DE`) and `load_manifest()` (`icon_share_DE`, `share_<model>`).
+
+| D | strict | live_like |
+|---|---|---|
+| 09-25 .. 12-02 | ICON-D2 0.24–0.25, rest ICON-EU | ICON-D2 0.71–0.88, rest ICON-EU |
+| 12-03 | ICON-EU 0.75, IFS 0.25 | ICON-EU 1.0 (run 11-30 12Z) |
+| 12-04 | IFS 1.0 | ICON-EU 1.0 (run 11-30 12Z, 3–4 days old) |
+| 12-05 .. 12-22 | IFS 1.0 | IFS 1.0 |
+
+On 12-03 and 12-04 the live-like weather is staler than the strict weather, because s3_weather's blend takes the
+first model with any run that reaches t, not the freshest run. Live's rolling reads have the same property. Spatial
+coverage is not checked, so for grid points outside the ICON-D2 domain the ICON shares are an upper bound.
+
+## Outlier days
+
+2026-12-03 (mean DE price 55.8 ct/kWh) is missed by every member and by naive (MAE 18–27 ct/kWh). Upstream then
+overshoots on 12-04..12-06 (bias +22, +24, +10 ct/kWh; champion +1, +4, +1). Live upstream did the same on 12-05 and
+12-06 (+23.5, +9.7), so this is upstream's behaviour and not a panel artefact. These four days dominate upstream's
+30-day MAE (4.87 vs champion 2.77); means over the span should be checked without them.
+
 ## The panel's weather is staler than live's
 
 The strict rule works in whole days: on D at the midnight gate it uses previous_day2 and previous_day3, runs initialised

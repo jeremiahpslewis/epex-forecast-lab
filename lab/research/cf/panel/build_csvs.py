@@ -97,6 +97,10 @@ def one_day(d: date, members, vint: dict, commit: str, mode: str = "strict", mix
            if dmix and src != "api" else None,
            "input_vintages": vint if mode == "strict" else {"source": "replay_stores.py: archive before the gate, then "
                                                              "per model the newest S3 data_run run published <= gate"},
+           "tso_inputs": ("D's TSO day-ahead load, wind and solar are not model inputs: the harness cuts the generation "
+                          "store at the cutoff (D-1 23:45 local, asserted per day in assert_no_leak), so "
+                          "ResidualLoad.get_data uses the residual-load models' own forecast on every slot of D; "
+                          "tso_<D>.csv is an oracle reference published on D-1 after the midnight gate"),
            "members": {}, "missing_members": []}
     written = []
     tso = None

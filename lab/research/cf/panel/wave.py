@@ -64,7 +64,8 @@ def missing(member, days, live=False):
 
 def live_wave(a, days, members):
     """slots of sequential one-day live-path jobs, every process killed when the wave's budget is spent"""
-    queue = [(m, d) for m in members for d in missing(m, days, live=True)]
+    # day-major (all members of a day, then the next day; --newest-first puts the live-overlap days first)
+    queue = [(m, d) for d in days for m in members if d in missing(m, [d], live=True)]
     print(f"{len(queue)} live_like member-days runnable; {a.procs} slots", flush=True)
     if a.dry or not queue:
         for m, d in queue[:a.procs]:
