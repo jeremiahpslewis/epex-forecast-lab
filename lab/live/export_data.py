@@ -17,6 +17,16 @@ Parts (--part, default all):
               dense/grid_prev_hist.parquet), every column must be a weather variable, and the stores directory is
               entered for these names only: the rule against a path component named stores still holds for
               every other part. Months before the previous one are append only.
+  research  (CF panel, 2026-12-23; research output only, never a live record) the midnight-gate backtest panel of one
+              delivery day D, built by lab/research/cf/panel/build_csvs.py:
+              research/backtest_midnight/<D>/  exactly the files named in $LAB_SP/cf_panel/publish/<D>/SHA256SUMS, which
+                               may only be forecast_<D>_<member>.csv (member champion, matched, matchedifs, upstream),
+                               tso_<D>.csv (TSO day-ahead load/wind/solar in GW, an oracle reference) and
+                               manifest_<D>.json, plus SHA256SUMS (sha256sum -c before and after).
+              research/backtest_midnight_live_like/<D>/  the same from $LAB_SP/cf_panel/publish_live_like/<D>/
+                               (--weather-mode live_like: the panel re-run on the stores a live fetch at the gate saw). The CSVs get the
+                               same no-prices check as the live forecasts (DE prices of D, D-1, D-7 from the scratch
+                               stores); the manifest must parse as JSON and hold no numeric list of 24 or more values.
   scores    after scoring (prices on D-1 afternoon, residual load on D+1):
               scores/<D>/      $LAB_SP/live/<D>/score_*.md
               scores/scores.csv  $LAB_SP/live/scores.csv; the new file must extend the stored one (append only)
@@ -178,9 +188,9 @@ def issue_day(d: date, live: str) -> date:
     return d - timedelta(days=2 if kind == "midnight" else 1)
 
 
-def no_prices_check(d: date, live: str, names):
+def no_prices_check(d: date, live: str, names, extra_stores=()):
     """abort if a forecast column equals a realised DE price series of D, D-1 or D-7 (any scale 1, 0.1, 10)"""
-    stores = [f"{live}/stores/prices_v3_DE_LU.json.gz", f"{SP}/live/score/prices_v3_DE_LU.json.gz"]
+    stores = [f"{live}/stores/prices_v3_DE_LU.json.gz", f"{SP}/live/score/prices_v3_DE_LU.json.gz", *extra_stores]
     price = []
     for fn in stores:
         if os.path.exists(fn):
@@ -216,6 +226,45 @@ def no_prices_check(d: date, live: str, names):
                         raise Refused(f"refused: {name} column {c} equals the DE price of {ref} (x{k})")
             n += 1
     print(f"no-prices check: {n} columns compared with the DE price of {', '.join(refs) or 'nothing (none in scratch)'}: no match")
+
+
+RESEARCH_MEMBERS = ("champion", "matched", "matchedifs", "upstream")
+RESEARCH_DIRS = {"strict": ("cf_panel/publish", "research/backtest_midnight"),
+                 "live_like": ("cf_panel/publish_live_like", "research/backtest_midnight_live_like")}
+
+
+def read_research_sums(fn: str, d: str) -> dict:
+    ok_name = re.compile(rf"^(forecast_{d}_({'|'.join(RESEARCH_MEMBERS)})\.csv|tso_{d}\.csv|manifest_{d}\.json)$")
+    sums = {}
+    for line in open(fn):
+        m = re.fullmatch(r"([0-9a-f]{64})  (\S+)\n?", line)
+        if not m:
+            raise Refused(f"refused: malformed line in {fn}: {line!r}")
+        h, name = m.groups()
+        check_allowed(name)
+        if not ok_name.match(name):
+            raise Refused(f"refused: {name} (named in {fn}) is not a panel forecast, TSO reference or manifest of {d}")
+        sums[name] = h
+    if not any(n.startswith("forecast_") for n in sums):
+        raise Refused(f"refused: {fn} names no forecast")
+    return sums
+
+
+def check_manifest(fn: str):
+    """JSON, and no numeric list of 24 or more values anywhere (a manifest describes inputs, it never carries series)"""
+    def walk(x, path):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                walk(v, f"{path}.{k}")
+        elif isinstance(x, list):
+            if sum(isinstance(v, (int, float)) and not isinstance(v, bool) for v in x) >= 24:
+                raise Refused(f"refused: {fn} holds a numeric list at {path} ({len(x)} values)")
+            for i, v in enumerate(x):
+                walk(v, f"{path}[{i}]")
+    try:
+        walk(json.load(open(fn)), "$")
+    except ValueError as e:
+        raise Refused(f"refused: {fn} is not JSON ({e})")
 
 
 def ifs_partitions(src_dir: str, data: str, plan: list, mutable_from: str = "0000-00"):
@@ -262,11 +311,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--day", required=True)
     ap.add_argument("--data", required=True, help="checkout of epex-forecast-data")
-    ap.add_argument("--part", choices=("forecast", "scores", "weather", "all"), default="all",
+    ap.add_argument("--part", choices=("forecast", "scores", "weather", "research", "all"), default="all",
                     help="all = forecast and scores (weather is exported on its own)")
     ap.add_argument("--commit", action="store_true", help="git add + commit exactly the written paths (no push)")
     ap.add_argument("--dry-run", action="store_true", help="only print what would be copied")
+    ap.add_argument("--weather-mode", choices=sorted(RESEARCH_DIRS), default="strict", help="--part research only")
     a = ap.parse_args()
+    RESEARCH_SRC, RESEARCH_DIR = RESEARCH_DIRS[a.weather_mode]
     d = date.fromisoformat(a.day)
     ds = d.isoformat()
     global DATA
@@ -304,6 +355,17 @@ def main():
                 check_content(lab)
                 same = os.path.exists(dst) and open(dst, "rb").read() == open(lab, "rb").read()
                 plan.append(("same" if same else "copy", lab, dst))
+        if a.part == "research":
+            src = f"{SP}/{RESEARCH_SRC}/{ds}"
+            sums = read_research_sums(f"{src}/SHA256SUMS", ds)
+            print(f"source {src}: sha256sum -c: {len(sha256sum_c(src))} OK")
+            no_prices_check(d, src, sums, extra_stores=[f"{SP}/live_data/prices_v3_DE_LU.json.gz",
+                                                        f"{SP}/live/stores/prices_v3_DE_LU.json.gz"])
+            for name in sums:
+                if name.endswith(".json"):
+                    check_manifest(f"{src}/{name}")
+            for name in [*sums, "SHA256SUMS"]:
+                place(f"{src}/{name}", f"{data}/{RESEARCH_DIR}/{ds}/{name}", plan)
         if a.part in ("scores", "all"):
             for name in sorted(os.listdir(live)):
                 if re.fullmatch(r"score_[a-z]+\.md", name):
@@ -349,6 +411,8 @@ def main():
     for act, src, dst in plan:
         if act in ("copy", "same", "append") and "[" not in src and open(src, "rb").read() != open(dst, "rb").read():
             sys.exit(f"verify failed: {dst} != {src}")
+    if a.part == "research":
+        print(f"destination {RESEARCH_DIR}/{ds}: sha256sum -c: {len(sha256sum_c(f'{data}/{RESEARCH_DIR}/{ds}'))} OK")
     if a.part in ("forecast", "all"):
         print(f"destination forecasts/{ds}: sha256sum -c: {len(sha256sum_c(f'{data}/forecasts/{ds}'))} OK")
     print(f"{len(written)} file(s) written, {sum(p[0] in ('same', 'kept') for p in plan)} unchanged")

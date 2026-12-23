@@ -72,6 +72,17 @@ of the spreads and of the Nordic level are −0.04 to −0.07. With this few day
 and that nothing is large. The panel decides. The wf_lad.py cross-check on the same days agrees in sign and size
 (intercept-only −0.48 in its convention).
 
+### Against the RL-adjusted target (diagnostic, not deployable)
+
+The run is `score_markets.py live --min-train 5 --rl-adjusted`. The target is `walk_forward(P, X, target=run_panel.rl_offset(P))`, which is identical to `decomp.rl_adjusted(P)`, the blend
+minus 0.25·(trees RL − TSO RL for D). TSO RL for D is published after the gate, so the target is diagnostic only. The
+features are unchanged and come from the issued forecast. With RL removed, M0 against no correction is +0.03
+[−0.17, +0.24], so the own-bias gain is mostly the RL channel. The one feature with a positive point estimate over M0
+is `move` at +0.065 [−0.003, +0.133] on 9 days, and it turns −0.04 under the one-day-later timestamp. That makes it
+**fragile**, and with 9 days it is not evidence. Under the one-day-later timestamp `wd_change` is +0.13 and it is −0.01
+at lag 0. A sign that flips with the timestamp marks noise. The level, its change, the spreads, the Nordic level and
+the own-error lags are all ≤ 0 against M0.
+
 ## Results to abandon
 
 - Continuous intraday as a D-1 revision signal. It is not gate-available from public aggregates.
