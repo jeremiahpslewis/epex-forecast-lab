@@ -36,12 +36,12 @@ lead D has at the midnight gate), once from the ICON blend and once from IFS onl
 
 | daily mean, GW (21 days) | ICON input | IFS input | IFS − ICON |
 |---|---|---|---|
-| wind forecast | 21.95 | 19.08 | **−2.87** (lower on 17 of 21 days) |
+| wind forecast | 21.95 | 19.08 | **−2.87** [−3.48, −2.26] (lower on 17 of 21 days) |
 | load forecast | | | +0.10 |
 | solar forecast | | | +0.16 |
-| residual load | | | **+2.81** |
+| residual load | | | **+2.81** [+2.17, +3.43] |
 
-TSO wind on those days averaged 20.95 GW. On the input side, IFS onshore 120 m wind is 5.5 % below ICON, and the boosters'
+Intervals: 7-day block bootstrap over the 21 days. TSO wind on those days averaged 20.95 GW. On the input side, IFS onshore 120 m wind is 5.5 % below ICON, and the boosters'
 cubic `wind_power` feature is 15 % lower. Offshore is unchanged. This reconstruction's absolute RL level is not the
 champion's: it shows an RL bias of −3.0 GW with ICON, against −1.4 GW in the 27-day Sep–Nov midnight backtest of
 `BIAS_DIAG_2026-12.md`. So only the difference column should be read.
@@ -77,7 +77,7 @@ consistent sign (anatomy.md: −0.3), so this is regime-dependent and must be fr
 - **Mathematical verification:**
   - The substitution delta is a direct A/B on identical boosters.
   - The live aggregates are recomputed from issued files and energy-charts prices.
-  - Not yet run: bootstrap intervals on the substitution delta, and CF-DECOMP's scoring code.
+  - Not yet run: CF-DECOMP's scoring code.
 - **Correspondence with the intended model:** partial. The reconstruction trains on 15 months, not the champion's 540 days, and it does not use the harness, so the absolute RL level differs (§2).
 - **Economic significance:**
   - If the trees respond to RL at about 0.9 ct/kWh per GW and the blend at about 0.5 (the 12-21 split), a +2.8 GW RL shift is roughly +1.4 ct/kWh at the blend. That is the size of the December offset.
