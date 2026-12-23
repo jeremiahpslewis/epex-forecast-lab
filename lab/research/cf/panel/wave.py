@@ -29,7 +29,7 @@ FAITHFUL = f"{REPO}/lab/harness/faithful_bt.py"
 UPSTREAM = f"{REPO}/lab/upstream/upstream_bt.py"
 ORDER = ("champion", "matched", "matchedifs", "upstream")
 # rough seconds per day at one thread (first measurements; the wave packs days by these)
-SECS = {"champion": 330, "matched": 330, "matchedifs": 360, "upstream": 60}
+SECS = {"champion": 300, "matched": 330, "matchedifs": 360, "upstream": 15}
 SETUP = {"champion": 60, "matched": 80, "matchedifs": 90, "upstream": 90}
 
 

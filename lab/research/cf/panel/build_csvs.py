@@ -75,7 +75,8 @@ def one_day(d: date, members, vint: dict, commit: str) -> dict:
             man["missing_members"].append(m)
             continue
         z = np.load(fn, allow_pickle=False)
-        idx = pd.DatetimeIndex(pd.to_datetime(z["idx"], utc=True))
+        raw = z["idx"]
+        idx = pd.DatetimeIndex(pd.to_datetime(raw, unit="us" if abs(int(raw[0])) < 10**17 else "ns", utc=True))
         assert len(idx) == len(D) and (idx == D).all(), f"{fn}: index != local day"
         meta = json.loads(str(z["meta"]))
         df = base.copy()
