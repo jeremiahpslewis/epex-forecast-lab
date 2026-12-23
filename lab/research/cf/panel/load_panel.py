@@ -1,25 +1,27 @@
-"""Load the CF midnight-gate backtest panel as a tidy frame (CF-PANEL, 2026-12-23).
+"""Load the CF midnight-gate backtest panel (CF-PANEL, 2026-12-23).
 
 The panel's forecasts are our own output and live in the data repository under
-research/backtest_midnight/<D>/forecast_<D>_<member>.csv (header lines start with '#'; columns time_utc, time_local,
-the members' components and `blend`). Actual DE day-ahead prices are NEVER in either repository: this module fetches
-them from energy-charts (the source the live scorer uses) into a cache under the scratch directory and joins them here.
-The naive baseline (same local quarter hour one week earlier, Europe/Berlin wall clock; lab/live/naive.py) is computed
-from those prices, so it is never published either.
+research/backtest_midnight/<D>/ (weather_mode strict: previous-runs vintages, strict whole-day rule) and
+research/backtest_midnight_live_like/<D>/ (live_like: the stores a live fetch at the gate would have seen):
+forecast_<D>_<member>.csv, tso_<D>.csv, manifest_<D>.json. Actual DE day-ahead prices are NEVER in either
+repository: this module fetches them from energy-charts (the source the live scorer uses) into a cache under the
+scratch directory and joins them here. The naive baseline (same local quarter hour one week earlier, Europe/Berlin
+wall clock, the repeated DST hour taking its first occurrence; lab/live/naive.py) is computed from those prices, so
+it is never published either.
 
-    from load_panel import load_panel
-    df = load_panel("/home/user/epex-forecast-data")      # every member, every day, the blend column only
-    df = load_panel(DATA, members=["champion"], components=True)   # trees / timestral / market / blend as members
-
-Returns columns: member, D (datetime.date, local delivery day), qh (0-based local quarter hour of D: 0..91/95/99),
-time_utc, hour_local (0..23 local wall-clock hour, for presentation), forecast, actual, error (= forecast - actual),
-all in ct/kWh. member is e.g. "champion" (its blend), or "champion.trees" with components=True.
+    from load_panel import load_panel, load_manifest, load_tidy
+    P = load_panel(DATA)                     # wide, CF-DECOMP's layout: index (day, qh), actual, source.member, naive,
+                                             # <source>.rl_*_GW, tso_rl_GW (oracle)
+    P_ll = load_panel(DATA, "live_like")     # the live-like weather mode
+    M = load_manifest(DATA)                  # per day: weather_mode, weather_vintage_source, icon_share_DE, shares, ...
+    T = load_tidy(DATA, components=True)     # long: member, D, qh, time_utc, hour_local, forecast, actual, error
 
 Scratch: $CF_PANEL_CACHE, else $LAB_SP/cf_panel, else ./scratch/cf_panel relative to the lab checkout; it must lie
-outside both repositories (asserted). Nothing is written anywhere else.
+outside both repositories (asserted). Nothing is written anywhere else. Frames that hold `actual` stay in scratch.
 
-CLI: python load_panel.py --data DIR [--members champion,matched] [--out FILE.parquet]  (the out file must be in scratch)
+CLI: python load_panel.py --data DIR [--mode strict|live_like] [--members ...] [--out FILE.parquet]  (out in scratch)
 """
+
 import argparse
 import glob
 import io
@@ -34,7 +36,7 @@ import pandas as pd
 
 TZ = "Europe/Berlin"
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", ".."))
-PANEL_DIR = "research/backtest_midnight"
+PANEL_DIRS = {"strict": "research/backtest_midnight", "live_like": "research/backtest_midnight_live_like"}
 EC_URL = "https://api.energy-charts.info/price?bzn=DE-LU&start={s}&end={e}"
 MEMBERS = ("champion", "matched", "matchedifs", "upstream")
 COMPONENTS = ("trees", "timestral", "market", "blend")
@@ -117,52 +119,113 @@ def read_forecast(fn: str) -> pd.DataFrame:
     return df
 
 
-def panel_days(data: str) -> list[date]:
-    return sorted(date.fromisoformat(os.path.basename(p)) for p in glob.glob(f"{data}/{PANEL_DIR}/????-??-??"))
+def panel_dir(mode: str) -> str:
+    return PANEL_DIRS[mode]
 
 
-def load_panel(data: str, members=MEMBERS, components: bool = False, first: str | None = None, last: str | None = None,
-               naive: bool = True, refresh_prices: bool = False) -> pd.DataFrame:
-    days = [d for d in panel_days(data) if (first is None or str(d) >= first) and (last is None or str(d) <= last)]
-    assert days, f"no panel days under {data}/{PANEL_DIR}"
+def panel_days(data: str, mode: str = "strict") -> list[date]:
+    return sorted(date.fromisoformat(os.path.basename(p)) for p in glob.glob(f"{data}/{panel_dir(mode)}/????-??-??"))
+
+
+def _days(data, mode, first, last):
+    days = [d for d in panel_days(data, mode) if (first is None or str(d) >= first) and (last is None or str(d) <= last)]
+    assert days, f"no panel days under {data}/{panel_dir(mode)}"
+    return days
+
+
+def load_panel(data: str, mode: str = "strict", first: str | None = None, last: str | None = None, members=MEMBERS,
+               naive: bool = True, rl: bool = True, tso: bool = True, refresh_prices: bool = False) -> pd.DataFrame:
+    """Wide panel in CF-DECOMP's layout (lab/research/cf/decomp/live_record.py): index (day, qh); columns
+    time_utc, hour_local (local clock hour + minute/60), actual, one column per source.member (champion.trees,
+    champion.timestral, champion.market, champion.blend, matched.*, matchedifs.*, upstream.blend), naive, and with
+    rl=True the members' residual-load columns as <source>.rl_trees_GW, <source>.rl_mixed_GW,
+    <source>.rl_<set>_tso_<wind|solar|load>_GW, <source>.uses_d2_boosters; with tso=True tso_rl_GW (TSO day-ahead
+    load - wind - solar for D: an ORACLE, published after the midnight gate) and its parts tso_<load|wind|solar>_GW."""
+    days = _days(data, mode, first, last)
     price = actual_prices(days[0], days[-1], refresh_prices)
-    rows = []
+    frames = []
     for d in days:
         idx = day_index(d)
-        act = price.reindex(idx).to_numpy(float)
-        base = {"D": d, "qh": np.arange(len(idx)), "time_utc": idx, "hour_local": idx.tz_convert(TZ).hour, "actual": act}
+        loc = idx.tz_convert(TZ)
+        f = pd.DataFrame({"day": d, "qh": np.arange(len(idx)), "time_utc": idx,
+                          "hour_local": loc.hour + loc.minute / 60.0, "actual": price.reindex(idx).to_numpy(float)})
         for m in members:
-            fn = f"{data}/{PANEL_DIR}/{d}/forecast_{d}_{m}.csv"
+            fn = f"{data}/{panel_dir(mode)}/{d}/forecast_{d}_{m}.csv"
             if not os.path.exists(fn):
                 continue
-            f = read_forecast(fn)
-            assert len(f) == len(idx) and (pd.DatetimeIndex(f["time_utc"]) == idx).all(), f"{fn}: index != local day {d}"
-            for c in (COMPONENTS if components else ("blend",)):
-                if c not in f.columns:
-                    continue
-                name = m if c == "blend" else f"{m}.{c}"
-                rows.append(pd.DataFrame(base | {"member": name, "forecast": f[c].to_numpy(float)}))
+            c = read_forecast(fn)
+            assert len(c) == len(idx) and (pd.DatetimeIndex(c["time_utc"]) == idx).all(), f"{fn}: index != local day {d}"
+            for k in COMPONENTS:
+                if k in c.columns:
+                    f[f"{m}.{k}"] = c[k].to_numpy(float)
+            if rl:
+                for k in c.columns:
+                    if k.startswith("rl_") or k == "uses_d2_boosters":
+                        f[f"{m}.{k}"] = c[k].to_numpy(float)
         if naive:
-            rows.append(pd.DataFrame(base | {"member": "naive", "forecast": naive_for(idx, price)}))
-    df = pd.concat(rows, ignore_index=True)
+            f["naive"] = naive_for(idx, price)
+        if tso:
+            fn = f"{data}/{panel_dir(mode)}/{d}/tso_{d}.csv"
+            if os.path.exists(fn):
+                t = read_forecast(fn)
+                assert (pd.DatetimeIndex(t["time_utc"]) == idx).all(), f"{fn}: index != local day {d}"
+                for k in ("tso_rl_GW", "tso_load_GW", "tso_wind_GW", "tso_solar_GW"):
+                    f[k] = t[k].to_numpy(float)
+        frames.append(f)
+    return pd.concat(frames, ignore_index=True).set_index(["day", "qh"])
+
+
+def load_manifest(data: str, mode: str = "strict", first: str | None = None, last: str | None = None) -> pd.DataFrame:
+    """One row per panel day (index day) with the regime flags: weather_mode, weather_vintage_source (api / s3 /
+    s3_latest_asof_gate), icon_share_DE and the per-model shares of D's hours (weather_model_mix_DE, model_mix.py;
+    NaN for API days, whose model choice is the API's), gate, cutoff, members present and missing, lab commit."""
+    rows = []
+    for d in _days(data, mode, first, last):
+        j = json.load(open(f"{data}/{panel_dir(mode)}/{d}/manifest_{d}.json"))
+        mix = j.get("weather_model_mix_DE") or {}
+        any_m = next(iter(j.get("members", {}).values()), {})
+        r = {"day": d, "weather_mode": j.get("weather_mode", mode), "weather_vintage_source": j.get("weather_vintage_source"),
+             "icon_share_DE": mix.get("icon_share", np.nan), "gate": any_m.get("gate"), "cutoff": any_m.get("cutoff"),
+             "members": ",".join(sorted(j.get("members", {}))), "missing_members": ",".join(j.get("missing_members", [])),
+             "lab_commit": j.get("lab_commit")}
+        for k, v in (mix.get("shares") or {}).items():
+            r[f"share_{k}"] = v
+        rows.append(r)
+    return pd.DataFrame(rows).set_index("day")
+
+
+def load_tidy(data: str, mode: str = "strict", first: str | None = None, last: str | None = None, members=MEMBERS,
+              components: bool = False, naive: bool = True, refresh_prices: bool = False) -> pd.DataFrame:
+    """Long form: member, D, qh, time_utc, hour_local (integer hour), forecast, actual, error (= forecast - actual).
+    member is the blend under the member's name (e.g. "champion"), or "champion.trees" etc. with components=True."""
+    P = load_panel(data, mode, first, last, members, naive=naive, rl=False, tso=False, refresh_prices=refresh_prices)
+    cols = [c for c in P.columns if "." in c and (components or c.endswith(".blend"))] + (["naive"] if naive else [])
+    rows = []
+    for c in cols:
+        name = c[:-len(".blend")] if c.endswith(".blend") else c
+        rows.append(pd.DataFrame({"member": name, "D": P.index.get_level_values("day"), "qh": P.index.get_level_values("qh"),
+                                  "time_utc": P["time_utc"].to_numpy(), "hour_local": np.floor(P["hour_local"]).astype(int).to_numpy(),
+                                  "forecast": P[c].to_numpy(float), "actual": P["actual"].to_numpy(float)}))
+    df = pd.concat(rows, ignore_index=True).dropna(subset=["forecast"])
     df["error"] = df["forecast"] - df["actual"]
-    return df[["member", "D", "qh", "time_utc", "hour_local", "forecast", "actual", "error"]]
+    return df.reset_index(drop=True)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True, help="checkout of epex-forecast-data")
     ap.add_argument("--members", default=",".join(MEMBERS))
+    ap.add_argument("--mode", choices=sorted(PANEL_DIRS), default="strict")
     ap.add_argument("--components", action="store_true")
     ap.add_argument("--out", help="parquet file to write (must be in the scratch cache directory)")
     a = ap.parse_args()
-    df = load_panel(a.data, a.members.split(","), a.components)
+    df = load_tidy(a.data, a.mode, members=a.members.split(","), components=a.components)
     s = df.assign(ae=df["error"].abs()).groupby("member").agg(days=("D", "nunique"), mae=("ae", "mean"), bias=("error", "mean"))
     print(s.round(3).to_string())
     if a.out:
         out = os.path.realpath(a.out)
         assert out.startswith(cache_dir() + os.sep), f"--out must be inside {cache_dir()} (it holds prices)"
-        df.to_parquet(out)
+        load_panel(a.data, a.mode, members=a.members.split(",")).to_parquet(out)
         print("wrote", out)
 
 
