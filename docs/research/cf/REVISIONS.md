@@ -1,4 +1,4 @@
-# CF-REVISIONS: forecast revisions and shared inputs as sources of the common level error (interim, 2026-12-23)
+# CF-REVISIONS: forecast revisions and shared inputs as sources of the common level error (2026-12-23)
 
 Session 5 of the common-factor study. Code: `lab/research/cf/revisions/`. Prices and errors were used in scratch only.
 This file holds aggregates over days, residual-load figures in GW, and input statistics. Every result below is
@@ -65,32 +65,105 @@ So in this sample the shared level error is mostly a persistent December offset,
 revision information could track. This agrees with DAILY's split of 12-21: most of the trees' miss remained with the
 correct residual load. One caveat: the price models also read IFS-sourced zone weather of DE and its neighbours. A
 "price-mapping" residual measured with only load, wind and solar corrected can therefore still contain the weather
-substitution (§5).
+substitution (§4 shows that channel is small: about 7 % of the effect).
 
 For scale only (CF-DECOMP's and CF-MARKETS's territory, post hoc, 11 days): subtracting the trailing 7-day median of the
 blend's own alpha would have lowered blend MAE by **0.53 [0.33, 0.73]** ct/kWh (7-day block bootstrap). That uses only
 prices through D-1, which cleared on D-2. It works because the December offset persists. In Sep–Nov the bias had no
 consistent sign (anatomy.md: −0.3), so this is regime-dependent and must be frozen and scored forward before it counts.
 
-## 4. Status, reported separately
+## 4. Full-harness A/B: the champion at the midnight gate with ICON-first vs IFS-only weather (2026-12-23)
+
+This was run at the coordinator's request, in scratch only. Scripts: `s3_arm.py` builds the vintages and `ab_summary.py` summarises the arms. The runs use the
+37978d1 harness (`faithful_bt.py --gate midnight --rl-variant base`, strict vintage, 6 h latency) on D = 2026-11-17 to
+11-23, 7 days. Every arm takes its forecast-window weather from S3 `data_run` vintages (k = 1..3), so the source path is
+the same in each:
+
+- **ICON-first**: the reader's blend, icon_d2 > icon_eu > icon > ifs, for every store.
+- **IFS-only**: every store (`--vintage-extra`, `FAITHFUL_VINTAGE_EXTRA_ONLY=1`).
+- **Grid-only**: ICON zone stores with an IFS 58-point grid.
+
+The training history, the ICON-first archive, is the same in all arms, which is the live situation. No day failed, and no weather cell was missing or
+fell back.
+
+IFS-only minus ICON-first. Intervals are a bootstrap over days, resampled iid because 7 days is a single 7-day block.
+
+| | level shift (mean forecast change) | MAE ICON → IFS | ΔMAE | median bias ICON → IFS |
+|---|---|---|---|---|
+| trees' residual load, GW | **+2.88** [+0.28, +5.35] | | | −1.75 → +1.13 |
+| of which wind, GW | −2.96 [−5.49, −0.34] | | | |
+| trees, ct/kWh | **+1.12** [+0.19, +2.01] | 1.323 → 1.721 | +0.40 [−0.02, +0.93] | +0.07 → +1.09 |
+| Timestral | +0.48 [−0.42, +1.29] | 1.645 → 1.738 | +0.09 [−0.45, +0.58] | +0.49 → +0.82 |
+| market route | +0.52 [−0.40, +1.42] | 1.524 → 1.451 | −0.07 [−0.43, +0.30] | +0.00 → +0.41 |
+| **blend** | **+0.71** [−0.25, +1.49] | 1.374 → 1.497 | +0.12 [−0.38, +0.64] | +0.21 → +0.74 |
+
+The other two RL components move little: load +0.09 GW and solar +0.17 GW.
+
+By day, as (RL shift in GW, blend level shift in ct/kWh):
+
+| day | RL | blend level |
+|---|---|---|
+| 11-17 | +7.3 | +2.48 |
+| 11-18 | +4.8 | +1.39 |
+| 11-19 | −2.8 | −1.53 |
+| 11-20 | +1.6 | +0.43 |
+| 11-21 | +0.4 | +0.43 |
+| 11-22 | +1.7 | +0.23 |
+| 11-23 | +7.1 | +1.54 |
+
+The shift is largest on windy days. The blend moves about 0.25 ct/kWh per GW of RL, and the trees about 0.39.
+
+**The grid-only arm reproduces about 93 % of the effect**: blend +0.66 [−0.23, +1.48], trees +1.01. So the effect runs
+through the residual-load boosters' grid weather. The price models' zone weather contributes little, which fits the zone
+inputs: 80 m wind means differ by less than 1 km/h in DE, BE and DK1.
+
+**Size relative to December.** The live blend alpha averaged +1.58 on 12-10 to 12-24, so the IFS artefact plausibly
+accounts for roughly 40–50 % of it. The holiday load error (+1.65 GW of RL on average, at about 0.25 ct/kWh per GW about
++0.4) is a second, separate input-side part, which leaves about +0.4–0.5 unexplained. As a crude, post hoc illustration
+that assumes the November shift transfers, subtracting a constant 0.71 from the live blend lowers its 14-day MAE from 2.07 to 1.67.
+It follows that the trailing own-bias correction B0 works in December largely because it compensates this artefact,
+which fits its being flat in Sep–Nov.
+
+## 5. What a fix at source would need (feasibility only; `lab/inputs` unchanged)
+
+- **Open-Meteo HTTP API**: could not be checked on 12-23, because the quota was spent (HTTP 429, remaining 0). To be checked after
+  01:30 UTC, outside CF-PANEL's window.
+- **opendata.dwd.de** is reachable. DWD has reorganised its tree: `/weather/nwp/icon-d2/grib/` answers 404, and the models
+  are under `/weather/nwp/v1/m/<model>/p/<VAR>/` (aicon, icon, icon-d2, icon-d2-ruc, icon-eu and the eps variants). This
+  is the likely reason the regular-grid Open-Meteo datasets stopped.
+- **Native-grid ICON on S3 is current.** `dwd_icon_d2_native`, `dwd_icon_eu_native` and their `*_model_level` sets
+  have `data_run` from 2026-10-03. The model-level sets carry u/v wind at 80, 120 and 180 m, the app's heights. The plain native sets carry
+  direct and diffuse radiation, temperature_2m, pressure_msl and relative_humidity_2m. ICON-D2 runs have 49 hourly steps and cannot cover all of D at the midnight gate,
+  so the source for D would be ICON-EU (long runs at 00/06/12/18Z; the 3/9/15/21Z runs have 31 steps). Using it needs a
+  nearest-cell map onto the icosahedral grid (`static/coordinates.om`) and a 1-D [cell, time] reader in `s3_weather.py`,
+  checked against the regular-grid ICON on the 10-03 to 11-30 overlap.
+- **Retraining the boosters on IFS**: S3 holds IFS runs from 2026-08-28 (about 4 months). `ICON_IFS.md` found IFS-trained
+  boosters about as good as ICON-trained ones at this lead. The 540-day window cannot be IFS throughout, though.
+
+## 6. Status, reported separately
 
 - **Mathematical verification:**
-  - The substitution delta is a direct A/B on identical boosters.
-  - The live aggregates are recomputed from issued files and energy-charts prices.
+  - The A/B is clean: same code, training and days, with only the forecast-window weather source changed.
+  - The live aggregates are recomputed from the issued files.
   - Not yet run: CF-DECOMP's scoring code.
-- **Correspondence with the intended model:** partial. The reconstruction trains on 15 months, not the champion's 540 days, and it does not use the harness, so the absolute RL level differs (§2).
+- **Correspondence with the intended model:**
+  - The A/B is close to live but not identical. Live also has IFS in the store's last few days before the gate, and its winds and season differ.
+  - The earlier booster-only reconstruction (§2) used 15 months of training and is superseded by §4 for the price effect.
 - **Economic significance:**
-  - If the trees respond to RL at about 0.9 ct/kWh per GW and the blend at about 0.5 (the 12-21 split), a +2.8 GW RL shift is roughly +1.4 ct/kWh at the blend. That is the size of the December offset.
-  - This is an inference, not a measurement.
-- **Publication relevance:** low. "A model fed a different NWP model than it was trained on is biased" is known. The value is operational: it is a candidate cause of the largest common component, and it can be fixed at source.
+  - A blend level shift of +0.7 ct/kWh in November.
+  - For comparison, about 0.054 for the best blending lever and about 0.75 for the whole-day level oracle.
+- **Publication relevance:** low. That a model is biased when fed a different NWP model than it was trained on is
+  known. The value is operational: it identifies and sizes an input artefact that can be fixed at source.
 
-## 5. Next steps proposed
+## 7. Next steps proposed
 
-1. **Full-harness A/B** (needs the harness and stores): the champion at the midnight gate on about 6–8 November backtest days, with every weather store from IFS only versus ICON-first, everything else equal. It measures the price-level shift directly, including the zone-weather channel.
-   - Decision it informs: whether the December alpha is mostly an input artefact, to be fixed at source (retrain on IFS history, which S3 holds from 08-28, or restore an ICON source). That is a tier-2 decision for the owner.
-   - Failure: a level shift below 0.2 ct/kWh.
-2. Weather revisions and ensemble spread (the original candidates of this area): deprioritised, because the cross-day relation of alpha to the oracle RL error is already about zero on the live days. Revisit them on CF-PANEL's backtest, where the level error varies more.
+1. Owner decision (tier 2): how to restore a consistent weather source (§5).
+2. If wanted: rerun 1–2 December days with native ICON-EU through a scratch reader, to size the artefact in December
+   directly.
+3. Weather revisions and ensemble spread: deprioritised, as agreed with the coordinator. Revisit them on CF-PANEL's
+   live-like panel only if CF-DECOMP's staleness report shows alpha moving with weather.
 
 ## Abandoned or not pursued
 
 - "Members' RL forecast vs the TSO figures for D" as a predictor: not gate-available (§1).
+- Lagged RL error of D-1 as a predictor of alpha: no relation on the live days (§3); not pursued further.
