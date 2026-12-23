@@ -141,6 +141,31 @@ if [ ! -f "$OUT/SHA256SUMS" ]; then
     exit 1
 fi
 
+# push to origin/main with up to 4 tries; before each retry `git pull --rebase` (2026-12-23: research commits pushed to
+# data main during the issue window made every plain retry fail; the data repository is append-only, so rebasing our
+# commits over others' is safe). Returns 1 if no try landed.
+push_main() {
+    local repo=$1 what=$2 i
+    for i in 1 2 3 4; do
+        git -C "$repo" push -q origin HEAD:main && return 0
+        log "$what: push rejected or failed (try $i); pull --rebase and retry"
+        # --autostash: a modified tracked file (e.g. docs/live/tso_pubtime.csv in the lab checkout) must not stop the rebase
+        git -C "$repo" pull -q --rebase --autostash origin main || { log "$what: pull --rebase failed"; git -C "$repo" rebase --abort 2>/dev/null; }
+        sleep $((2 ** i))
+    done
+    git -C "$repo" push -q origin HEAD:main && return 0   # the last rebase gets its own push
+    log "$what: push failed after 4 rebases"
+    return 1
+}
+# the issued forecast is on the data repository's origin/main, byte for byte (same SHA256SUMS blob as the local commit)
+forecast_on_remote() {
+    git -C "$DATA" fetch -q origin main || return 1
+    local r l
+    r=$(git -C "$DATA" rev-parse -q --verify "origin/main:forecasts/$D/SHA256SUMS" 2>/dev/null) || return 1
+    l=$(git -C "$DATA" rev-parse -q --verify "HEAD:forecasts/$D/SHA256SUMS" 2>/dev/null) || return 1
+    [ "$r" = "$l" ]
+}
+
 # 3) export and push before the deadline
 EXPORT_DATA="$DATA"
 if [ "$DRY" = 1 ]; then
@@ -154,11 +179,17 @@ fi
 step "$PY" "$LAB/lab/live/export_data.py" --day "$D" --data "$EXPORT_DATA" --part forecast --commit
 rc_ex=$?
 if [ "$DRY" = 1 ]; then rm -f "$LAB_SP/live/$D"; fi
+[ $rc_ex = 0 ] && log "forecasts/$D exported (committed locally) at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 if [ "$DRY" = 0 ] && [ $rc_ex = 0 ]; then
-    for i in 1 2 3 4; do git -C "$DATA" push -q origin HEAD:main && break; log "data push failed (try $i)"; sleep $((2 ** i)); done
+    push_main "$DATA" "data (forecasts/$D)"
+    if forecast_on_remote; then
+        log "forecasts/$D pushed and verified on origin/main (SHA256SUMS matches) at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    else
+        log "PUSH FAILED: forecasts/$D is NOT on origin/main at $(date -u +%Y-%m-%dT%H:%M:%SZ); the issue is not done (the watchdog reruns)"
+    fi
 fi
 NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-if [[ "$NOW" < "$DEADLINE_UTC" ]]; then log "forecasts/$D exported at $NOW, before the deadline $DEADLINE_UTC"
+if [ "$DRY" = 1 ] || [[ "$NOW" < "$DEADLINE_UTC" ]]; then log "issue time check: $NOW, before the deadline $DEADLINE_UTC"
 else
     LATE_MIN=$(( ( $(date -u +%s) - $(date -u -d "$DEADLINE_UTC" +%s) ) / 60 ))
     log "LATE: forecasts/$D pushed at $NOW, $LATE_MIN min after the deadline $DEADLINE_UTC"
@@ -169,12 +200,15 @@ else
 fi
 if [ "$DRY" = 0 ]; then
     git -C "$LAB" add "docs/live/$D.md" && git -C "$LAB" commit -q -m "Live D=$D issued (hashes only)" -- "docs/live/$D.md" \
-        && for i in 1 2 3 4; do git -C "$LAB" push -q origin HEAD:main && break; sleep $((2 ** i)); done
+        && { push_main "$LAB" "lab note (docs/live/$D.md)"
+             if git -C "$LAB" fetch -q origin main && git -C "$LAB" cat-file -e "origin/main:docs/live/$D.md" 2>/dev/null; then
+                 log "docs/live/$D.md pushed and verified on the lab's origin/main"
+             else log "PUSH FAILED: docs/live/$D.md is NOT on the lab's origin/main"; fi; }
 fi
 # which runs produced a forecast: the input log's runs_ok, not the processes' exit codes (the harness exits 0 when a day
 # fails; it logs the failure instead). Every report of the night quotes this line.
 log "runs_ok: $(python3 -c "import json,sys; j=json.load(open(sys.argv[1])); print(j['runs_ok'], ('inputs held: ' + str(j['inputs_held'])) if j.get('inputs_held') else '')" "$OUT/input_log_$D.json" 2>/dev/null || echo unknown)"
-log "issue done"
+if [ "$DRY" = 1 ] || forecast_on_remote; then log "issue done"; else log "ISSUE NOT CONFIRMED: forecasts/$D not on origin/main"; fi
 [ "$DRY" = 1 ] || timeout 300 python3 "$LAB/lab/live/tso_pubtime.py" --day "$TSO_DAY" || log "tso_pubtime probe failed (record only)"
 fi
 
@@ -198,7 +232,7 @@ for day_part in "$SCORE_P:prices" "$RL_T:rl"; do
         && step "$PY" "$LAB/lab/live/export_data.py" --day "$sd" --data "$DATA" --part scores --commit
 done
 if [ "$DRY" = 0 ]; then
-    for i in 1 2 3 4; do git -C "$DATA" push -q origin HEAD:main && break; sleep $((2 ** i)); done
+    push_main "$DATA" "data (scores)" && log "scores pushed to the data repository's origin/main" || log "PUSH FAILED: scores not on origin/main"
 fi
 step "$PY" "$LAB/lab/live/eval_day.py" --day "$SCORE_P" --data "$DATA"
 log "cycle done"
