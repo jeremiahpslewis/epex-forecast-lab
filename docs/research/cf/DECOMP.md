@@ -105,8 +105,8 @@ sensitivity rather than fitted on December.
     1.58 − 0.72 = +0.86. The switch added about **+0.7**. Under ICON the boosters would have over-forecast wind by
     about 2.2 GW (−0.73 + 2.9), and the resulting too-low RL, worth about −0.55, partly offset the price models'
     positive level bias. IFS removed that offset.
-  - The split in frame B is IFS +0.7, holiday load +0.41, and a remainder of +0.45. The remainder is the +1.0 price
-    bias less the −0.55 from ICON's wind. This is CF-REVISIONS' reading. It rests on the November A/B transferring
+  - The split in frame B under that assumption is IFS +0.7, holiday load +0.41, and a remainder of +0.45, the +1.0
+    price bias less the −0.55 from ICON's wind. *Superseded by the measurement below: IFS +0.3.* It rests on the November A/B transferring
     to December; the native ICON-EU rerun of December days is the direct test. The strongest doubt about the transfer: the 27-day Sep–Nov midnight backtest on ICON had a wind bias of only +0.54 GW (`BIAS_DIAG_2026-12.md` §3), so a +2.2 GW ICON wind over-forecast in December is an assumption, not an observation. If ICON's December wind bias was nearer +0.5, the IFS part shrinks to about +0.3.
 - **The mechanism is not a mapping calibrated to ICON's errors.** The price models never see ICON's RL errors in
   training. `ResidualLoad.get_data` (`predictor/model/residualload.py`) "delivers the published figure where there is
@@ -115,11 +115,29 @@ sensitivity rather than fitted on December.
   (`timestralblend.py`, "as published and forecast"), and the market route's shift is computed "with the published
   residual load" (`marketmodel.py`). The offset in frame B is two errors cancelling: ICON's wind over-forecast and the
   price models' level bias. It is not calibration.
-- **Consequence.** Restoring ICON would cut December's α\* to about +0.86, not to zero. The price models' level bias
-  given correct RL, about +0.65 in the November A/B and about +1.0 in December, is a model property whatever the
-  weather source. It was hidden in November by an RL error of the opposite sign. That bias is what a gate-known
-  predictor, such as gas or EUA levels and trends, could target. Neither frame makes December's M0/B0 gain evidence
-  of stable predictability.
+- **Measured (CF-REVISIONS, native ICON-EU December reruns, 2026-12-23).** The champion was rerun at the midnight gate
+  on 12-12, 12-14, 12-18 and 12-21, once with native ICON-EU and once with IFS. These four days settle the transfer
+  question, and frame B with the measured size is the reading.
+
+  | IFS minus native ICON, 4 days | value |
+  |---|---|
+  | trees' RL | +2.74 GW (the November RL substitution reproduces) |
+  | blend level | **+0.31** ct/kWh (frame B assumed +0.7) |
+  | blend MAE | 2.43 with ICON, 2.21 with IFS (IFS better on these days) |
+  | blend median bias | +1.33 with ICON, +1.80 with IFS |
+  | RL bias against TSO | −1.35 GW with ICON, +1.39 GW with IFS |
+
+  The IFS part of December's α\* is therefore about **+0.3**, the caveat case above. With load at +0.41, the
+  remainder in the price mapping is about **+0.9**.
+  - The blend's response to RL is weaker in December: 0.31 / 2.74 ≈ 0.11 ct/kWh per GW, against 0.25 in the November
+    A/B.
+  - At 0.11, frame A's RL channel would be about +0.26 and the mapping part about +1.3. `decomp.RL_SENS` stays at 0.25
+    (the A/B value) as the default, and results are also reported at 0.11 where it matters.
+  - Even with ICON, the blend ran +1.33 too high on these days while RL was −1.35 GW too low.
+- **Reading.** Most of December's offset sits in the price models' level given their inputs, with holiday load second.
+  B0's December gain is therefore not mainly compensating the weather artefact. The mapping bias does not depend on
+  the weather source, and it is the target for gate-known fuel or market signals. December stays a separate regime in
+  every panel result.
 
 **RL-adjusted α (the price-mapping target).**
 
@@ -184,4 +202,5 @@ split by the flag where both regimes occur.
 
 ## Results to abandon (running list)
 
+- *Frame B's transfer assumption (IFS ≈ +0.7 in December, carried over from the November A/B)*: rejected by the native ICON-EU December reruns, which give +0.31 (§3).
 - *Claim (f42a776): "the IFS switch's contribution to December's α\* is bounded by the wind part, +0.18 to +0.28; CF-REVISIONS double-counts."* Withdrawn 2026-12-23: it measured against the truth where the question is about the ICON counterfactual (§3, two frames).
