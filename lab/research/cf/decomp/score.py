@@ -82,12 +82,24 @@ def _design(X: pd.DataFrame | None, days) -> np.ndarray:
 
 def walk_forward(P: pd.DataFrame, X: pd.DataFrame | None, blend: str = C.BLEND, form: str = "level",
                  window: int | None = None, min_train: int = 28, known_lag: int = 1, refit: int = 1,
-                 lam: float = 0.0, standardise: bool = True, days=None, block: int = 7) -> Result:
+                 lam: float = 0.0, standardise: bool = True, days=None, block: int = 7,
+                 target: pd.Series | None = None) -> Result:
     """Score correction model `form` ('level' | 'window') with features X (day-indexed) on panel P.
 
-    window=None: expanding. standardise: features are z-scored on each training set (lam then acts per sd)."""
+    window=None: expanding. standardise: features are z-scored on each training set (lam then acts per sd).
+    target: optional offset subtracted from each QH error before the LAD fit and the MAE scoring. A day-indexed Series
+    is subtracted from every QH of its day; a (day, qh)-indexed Series QH by QH. Use run_panel.rl_offset(P) for the
+    RL-adjusted (price-mapping) target. Such scores are DIAGNOSTIC when the offset uses post-gate data."""
     P = P[P[blend].notna() & P["actual"].notna()]
     e = (P[blend] - P["actual"])
+    if target is not None:
+        if isinstance(target.index, pd.MultiIndex):
+            off = target.reindex(e.index)
+        else:
+            t = target.copy()
+            t.index = pd.Index(t.index)
+            off = pd.Series(t.reindex(e.index.get_level_values(0)).values, index=e.index)
+        e = (e - off).dropna()
     win = C.window_of(P["hour_local"])
     all_days = pd.Index(sorted(e.index.get_level_values(0).unique()))
     if X is not None:
@@ -160,7 +172,7 @@ def walk_forward(P: pd.DataFrame, X: pd.DataFrame | None, blend: str = C.BLEND, 
          "gain_vs_m0": C.block_boot((daily.mae_m0 - daily.mae_cand).values, block),
          "m0_vs_none": C.block_boot((daily.mae_none - daily.mae_m0).values, block),
          "protocol": PROTOCOL_VERSION, "form": form, "window": window, "min_train": min_train,
-         "known_lag": known_lag, "refit": refit, "lam": lam, "blend": blend}
+         "known_lag": known_lag, "refit": refit, "lam": lam, "blend": blend, "target": target is not None}
     return Result(daily, cf, s)
 
 

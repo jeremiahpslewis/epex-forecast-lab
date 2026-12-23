@@ -22,6 +22,14 @@ def _oracles(D):
     return pd.DataFrame([(k, m, *g) for k, m, g in rows], columns=["correction", "MAE", "gain", "lo", "hi"])
 
 
+def rl_offset(P: pd.DataFrame, blend: str = C.BLEND, per_qh: bool = True, sens: float = C.RL_SENS) -> pd.Series:
+    """The RL channel to pass as walk_forward(..., target=...): sens * (<source>.rl_trees_GW - tso_rl_GW), QH by QH
+    ((day, qh)-indexed) or as its daily mean (day-indexed). The TSO figures for D are post-gate: diagnostic target."""
+    rl_col = blend.split(".")[0] + ".rl_trees_GW"
+    ch = sens * (P[rl_col] - P["tso_rl_GW"])
+    return ch if per_qh else ch.groupby(level=0).mean()
+
+
 def report(P: pd.DataFrame, label: str = "", regime: pd.Series | None = None, members=C.M_CORE, blend=C.BLEND,
            ext_members=None, min_train=28) -> dict:
     out = {}
