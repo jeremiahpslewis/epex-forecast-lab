@@ -4,7 +4,7 @@ Features (day-indexed by delivery day D, gate-available; see features.py for tim
 walk_forward(..., form='level'), reported against no correction and against M0 (intercept-only own bias), and with
 fragile(X) for the one-day-later timestamp.
 
-usage: python score_markets.py live [--min-train 5]        (live record 12-10..12-24, preliminary)
+usage: python score_markets.py live [--min-train 5] [--rl-adjusted]        (live record 12-10..12-24, preliminary)
        python score_markets.py PANEL.parquet [--min-train 28]
 """
 import argparse
@@ -44,17 +44,19 @@ def features_for(P, blend):
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("panel"); ap.add_argument("--min-train", type=int, default=28)
     ap.add_argument("--blend", default=C.BLEND); ap.add_argument("--window", type=int, default=None)
+    ap.add_argument("--rl-adjusted", action="store_true", help="diagnostic target: decomp.rl_adjusted(P); features stay from raw P")
     a = ap.parse_args()
     if a.panel == "live":
         import live_record as L
         P = L.load()
     else:
         P = pd.read_parquet(a.panel)
-    X = features_for(P, a.blend)
+    X = features_for(P, a.blend)          # features always from the issued (gate-available) forecast
+    T = C.rl_adjusted(P, blend=a.blend) if a.rl_adjusted else P
     rows = {}
     for name, cols in CANDS.items():
         for tag, XX in (("lag0", X[cols]), ("lag+1d", S.fragile(X[cols]))):
-            r = S.walk_forward(P, XX, blend=a.blend, min_train=a.min_train, window=a.window)
+            r = S.walk_forward(T, XX, blend=a.blend, min_train=a.min_train, window=a.window)
             s = r.summary
             rows[(name, tag)] = dict(n=s["n_days"], mae_none=s["mae_none"], mae_m0=s["mae_m0"], mae_cand=s["mae_cand"],
                                      vs_none=C.fmt(s["gain_vs_none"]), vs_m0=C.fmt(s["gain_vs_m0"]),
