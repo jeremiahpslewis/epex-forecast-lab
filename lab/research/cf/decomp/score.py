@@ -1,0 +1,183 @@
+"""Walk-forward, MAE-consistent scoring of a common-factor correction (CF-DECOMP). Every CF session scores with this.
+
+A candidate is a table of day-level features X (index: delivery day D; columns: features, each GATE-AVAILABLE for D,
+i.e. published before D-1 00:00 Berlin; the spec in docs/research/cf/specs/ documents how that is known). The
+correction model is
+
+    level:      f'_{D,q} = f_{D,q} - (b0 + x_D' b)                         one LAD fit on all QH rows
+    window:     f'_{D,q} = f_{D,q} - (b0_w + x_D' b_w),  w = window(q)       one LAD fit per window of A
+
+with (b0, b) = argmin sum_{d in train(D)} sum_q |e_{d,q} - b0 - x_d' b| (+ lam * ||b||_1), e = blend - actual: the
+MAE of the corrected forecast itself, so the estimator is the conditional median of the error, never the mean.
+
+Walk-forward protocol (protocol v1, docs/research/cf/DECOMP.md "Protocol"):
+  * train(D) = days d with d <= D - known_lag (default 1: D-1's error is gate-known because D-1's prices clear on D-2
+    at ~12:45 and its forecast was issued at D-2 00:00) and, for a rolling window, d > D - known_lag - window;
+  * at least min_train training days, else the day is not scored (no correction, and it is excluded from the score);
+  * refit every `refit` days (default 1, daily); features of D and later never enter a fit for D;
+  * every candidate is reported against (a) no correction and (b) M0, the intercept-only model in the same harness
+    (same window, same rows): the increment over M0 is the value of the features beyond tracking the blend's own bias.
+  * fragility: fragile(X) shifts every feature one day later (x_D := x_{D-1}); a result that disappears is reported as
+    fragile.
+Scores: mean over scored days of the daily blend MAE, gains with a 90 % circular 7-day block bootstrap.
+
+Nothing here writes to disk. Callers keep per-QH output in scratch.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import timedelta
+
+import numpy as np
+import pandas as pd
+from scipy.optimize import linprog
+from scipy.sparse import csr_matrix, hstack, identity
+
+try:
+    from . import decomp as C
+except ImportError:  # run as a script from this folder
+    import decomp as C
+
+PROTOCOL_VERSION = 1
+
+
+def lad_fit(X: np.ndarray, y: np.ndarray, lam: float = 0.0, w: np.ndarray | None = None) -> np.ndarray:
+    """min_b sum_i w_i |y_i - X_i b| + lam * sum_{j>=1} |b_j|  (column 0 = intercept, not penalised). HiGHS LP."""
+    n, p = X.shape
+    w = np.ones(n) if w is None else w
+    # variables: b+ (p), b- (p), u+ (n), u- (n);  X(b+ - b-) + u+ - u- = y
+    pen = np.r_[0.0, np.full(p - 1, lam)]
+    c = np.r_[pen, pen, w, w]
+    Xs = csr_matrix(X)
+    A = hstack([Xs, -Xs, identity(n, format="csr"), -identity(n, format="csr")], format="csr")
+    r = linprog(c, A_eq=A, b_eq=y, bounds=(0, None), method="highs")
+    if r.status != 0:
+        raise RuntimeError(f"LAD fit failed: {r.message}")
+    return r.x[:p] - r.x[p:2 * p]
+
+
+@dataclass
+class Result:
+    daily: pd.DataFrame                 # per scored day: mae_none, mae_m0, mae_cand, corr_mean (daily mean correction)
+    coefs: pd.DataFrame                 # per scored day: fitted coefficients (window models: '<w>:<name>')
+    summary: dict = field(default_factory=dict)
+
+    def table(self) -> str:
+        s = self.summary
+        return (f"days {s['n_days']}  MAE none {s['mae_none']:.3f}  M0 {s['mae_m0']:.3f}  cand {s['mae_cand']:.3f}\n"
+                f"  gain vs none {C.fmt(s['gain_vs_none'])}\n  gain vs M0   {C.fmt(s['gain_vs_m0'])}\n"
+                f"  M0 vs none   {C.fmt(s['m0_vs_none'])}")
+
+
+def _design(X: pd.DataFrame | None, days) -> np.ndarray:
+    one = np.ones((len(days), 1))
+    if X is None or X.shape[1] == 0:
+        return one
+    return np.hstack([one, X.reindex(days).values.astype(float)])
+
+
+def walk_forward(P: pd.DataFrame, X: pd.DataFrame | None, blend: str = C.BLEND, form: str = "level",
+                 window: int | None = None, min_train: int = 28, known_lag: int = 1, refit: int = 1,
+                 lam: float = 0.0, standardise: bool = True, days=None, block: int = 7) -> Result:
+    """Score correction model `form` ('level' | 'window') with features X (day-indexed) on panel P.
+
+    window=None: expanding. standardise: features are z-scored on each training set (lam then acts per sd)."""
+    P = P[P[blend].notna() & P["actual"].notna()]
+    e = (P[blend] - P["actual"])
+    win = C.window_of(P["hour_local"])
+    all_days = pd.Index(sorted(e.index.get_level_values(0).unique()))
+    if X is not None:
+        X = X.copy()
+        X.index = pd.Index(X.index)
+        ok = X.notna().all(axis=1)
+        all_days = all_days[all_days.isin(X.index[ok])]
+    target_days = all_days if days is None else all_days[all_days.isin(days)]
+    groups = ["all"] if form == "level" else list(C.WINDOWS)
+    # per-day arrays for speed
+    eday = {d: e.loc[d] for d in all_days}
+    wday = {d: win.loc[d] for d in all_days}
+    rows, coefs = [], []
+    fitted = {}
+    last_fit_day = None
+    for D in target_days:
+        hi = D - timedelta(days=known_lag)
+        tr = all_days[(all_days <= hi)]
+        if window is not None:
+            tr = tr[tr > hi - timedelta(days=window)]
+        if len(tr) < min_train:
+            continue
+        if last_fit_day is None or (D - last_fit_day).days >= refit:
+            last_fit_day = D
+            mu, sd = None, None
+            Xt = None
+            if X is not None and X.shape[1]:
+                Xt = X.loc[tr]
+                if standardise:
+                    mu, sd = Xt.mean(), Xt.std().replace(0, 1.0)
+                    Xt = (Xt - mu) / sd
+            fitted = {"mu": mu, "sd": sd}
+            for g in groups:
+                ys, Zs, Z0s = [], [], []
+                for d in tr:
+                    ed = eday[d] if g == "all" else eday[d][(wday[d] == g).values]
+                    ys.append(ed.values)
+                    z = _design(Xt, [d]) if Xt is not None else np.ones((1, 1))
+                    Zs.append(np.repeat(z, len(ed), axis=0))
+                y = np.concatenate(ys)
+                Z = np.vstack(Zs)
+                fitted[g] = (lad_fit(Z, y, lam), lad_fit(Z[:, :1], y))
+        # predict for D
+        xD = None
+        if X is not None and X.shape[1]:
+            xD = X.loc[[D]]
+            if standardise:
+                xD = (xD - fitted["mu"]) / fitted["sd"]
+        zD = _design(xD, [D]) if xD is not None else np.ones((1, 1))
+        eD, wD = eday[D], wday[D].values
+        c_c = np.zeros(len(eD))
+        c_0 = np.zeros(len(eD))
+        crow = {"day": D}
+        for g in groups:
+            b, b0 = fitted[g]
+            m = np.ones(len(eD), bool) if g == "all" else (wD == g)
+            c_c[m] = float((zD @ b)[0])
+            c_0[m] = float(b0[0])
+            names = ["const"] + ([] if X is None else list(X.columns))
+            for nm, v in zip(names, b):
+                crow[f"{g}:{nm}" if g != "all" else nm] = v
+        coefs.append(crow)
+        rows.append({"day": D, "mae_none": np.abs(eD.values).mean(), "mae_m0": np.abs(eD.values - c_0).mean(),
+                     "mae_cand": np.abs(eD.values - c_c).mean(), "corr_mean": c_c.mean(), "m0_mean": c_0.mean()})
+    daily = pd.DataFrame(rows).set_index("day")
+    cf = pd.DataFrame(coefs).set_index("day")
+    s = {"n_days": len(daily), "mae_none": daily.mae_none.mean(), "mae_m0": daily.mae_m0.mean(),
+         "mae_cand": daily.mae_cand.mean(),
+         "gain_vs_none": C.block_boot((daily.mae_none - daily.mae_cand).values, block),
+         "gain_vs_m0": C.block_boot((daily.mae_m0 - daily.mae_cand).values, block),
+         "m0_vs_none": C.block_boot((daily.mae_none - daily.mae_m0).values, block),
+         "protocol": PROTOCOL_VERSION, "form": form, "window": window, "min_train": min_train,
+         "known_lag": known_lag, "refit": refit, "lam": lam, "blend": blend}
+    return Result(daily, cf, s)
+
+
+def fragile(X: pd.DataFrame) -> pd.DataFrame:
+    """Every feature one day later: x_D := x_{D-1} (calendar days)."""
+    Y = X.copy()
+    Y.index = pd.Index([d + timedelta(days=1) for d in X.index])
+    return Y
+
+
+# ----------------------------------------------------------------------------------------- gate-known own-error features
+def own_error_features(P: pd.DataFrame, blend: str = C.BLEND, members=C.M_CORE, lags=(1, 2, 7)) -> pd.DataFrame:
+    """Day-level features built from realised errors of days <= D-1 only (gate-known, see protocol): the blend's own
+    level error alpha* at lags, its trailing 7-day median, and the pooled member alpha at lag 1."""
+    D = C.decompose(P, members, blend)
+    a = D["a_star"]
+    a.index = pd.Index(a.index)
+    cal = pd.Index(pd.date_range(min(a.index), max(a.index) + timedelta(days=max(lags)), freq="D").date)
+    a = a.reindex(cal)
+    out = pd.DataFrame(index=cal)
+    for k in lags:
+        out[f"alpha_lag{k}"] = a.shift(k)
+    out["alpha_med7"] = a.shift(1).rolling(7, min_periods=4).median()
+    return out

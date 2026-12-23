@@ -1,0 +1,30 @@
+{
+  "spec_id": "CF-DECOMP-000",
+  "title": "EXAMPLE ONLY, never scored: blend level correction on its own trailing 7-day median level error",
+  "owner_session": "CF-DECOMP",
+  "created": "2026-12-23",
+  "protocol_version": 1,
+  "blend": "champion.blend",
+  "features": [
+    {
+      "name": "alpha_med7",
+      "source": "own realised errors: issued team forecast (data repo forecasts/<D>/) and DE day-ahead prices",
+      "series": "median over the last 7 days d <= D-1 of alpha*_d = median over QH of (champion.blend - price)",
+      "transform": "lab/research/cf/decomp/score.py:own_error_features, column alpha_med7",
+      "publication": {
+        "evidence": "documented",
+        "evidence_ref": "D-1 prices clear on D-2 ~12:45 CET (SDAC); the champion's snapshot holds DE prices through D-1 23:45 (docs/results/BIAS_DIAG_2026-12.md section 7)",
+        "available_by_h": -11.0,
+        "margin_h": 6.0
+      }
+    }
+  ],
+  "model": {"form": "level", "estimator": "lad", "lam": 0.0, "standardise": true, "window": null,
+            "min_train": 28, "known_lag": 1, "refit": 1},
+  "code": {"commit": "0000000000000000000000000000000000000000",
+           "entrypoint": "lab/research/cf/decomp/score.py:walk_forward"},
+  "forward": {"start_day": "2027-01-15", "n_days": 56,
+              "criterion": "pre-registered: 90% block-bootstrap lower bound of the gain vs M0 > 0 after n_days; report gain vs none as well"},
+  "backtest": {"label": "backtest (walk-forward on the CF panel; specification chosen after looking at it)",
+               "days": "", "gain_vs_none": "", "gain_vs_m0": ""}
+}

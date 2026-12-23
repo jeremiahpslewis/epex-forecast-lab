@@ -1,0 +1,114 @@
+# CF-DECOMP: the common factor in the forecast errors (working document)
+
+Status: v0, 2026-12-23. This version covers the live midnight-gate record only (14 days, post hoc). The backtest panel
+from CF-PANEL replaces it as the main sample once it is ready. No prices or QH errors are in this repository. The code
+under `lab/research/cf/decomp/` keeps them in scratch (`$CF_SCRATCH`).
+
+## 1. Decomposition and estimators
+
+e_{m,d,q} = f_{m,d,q} − y_{d,q} = α_d + β_{d,w(q)} + ε_{m,d,q}
+
+- q is a local quarter hour of D.
+- w(q) is one of A's five local windows: 00-06, 06-10, 10-16, 16-21, 21-24.
+- All estimators are medians, so each oracle correction is the MAE-optimal one for the quantity it removes.
+
+The estimators (`decomp.py`):
+
+- **α_pool[d]**: the median over members m ∈ M and the quarter hours of d of e. The common daily level error.
+- **α\*[d]**: the median over q of e_blend. This is the blend's own MAE-optimal level shift and the headline target.
+- **β_pool[d,w]**: the median over m ∈ M and q ∈ w of (e − α_pool[d]).
+- **β\*[d,w]**: the same as β_pool for the blend alone.
+- **β per QH**: the median over m of (e − α_pool), taken QH by QH. It is near-tautological when the blend's components
+  make up M, so it is reported for completeness only.
+
+M is the three champion members (trees, Timestral, market), the components of the issued blend. An extended set with
+the shadows, app and upstream will be reported on the panel.
+
+The shares of the blend's absolute error are sequential: the drop in MAE when α is removed, then β. MAE is not
+additive, so the order α → β is a convention.
+
+## 2. Gate availability of the blend's own past errors (correction to the brief)
+
+The forecast for D−1 was issued at D−2 00:00, and D−1's DE day-ahead prices clear on D−2 at about 12:45 CET (SDAC). The
+champion's own snapshot for D already holds DE prices through D−1 23:45 (`docs/results/BIAS_DIAG_2026-12.md` §7;
+`docs/DESIGN.md` §1a "Timing"). So **the full realised error of D−1, and of every earlier day, is gate-known for D.**
+α_{D−1} is gate-known, not partly known.
+
+This makes a null predictor that every candidate must beat. The scorer uses it as **M0**: the intercept-only LAD in the
+same walk-forward harness, which tracks the blend's own median bias over the training window.
+
+Prior evidence on M0-type corrections (TRIALS S005, C005, C008): rolling and expanding bias corrections of the blend
+were flat walk-forward on Sep–Nov (best +0.018 [−0.020, +0.060]).
+
+## 3. Live record, D = 2026-12-10..12-24 (in sample, post hoc, 14 days with the champion)
+
+12-20 is excluded because the champion did not run. The intervals are 90 % circular 7-day block bootstraps over only
+14 days, about two blocks, so read them as rough.
+
+| oracle correction of the blend | blend MAE | gain |
+|---|---|---|
+| none | 2.071 | — |
+| perfect α_pool | 1.332 | +0.739 [+0.659, +0.819] |
+| perfect α* | 1.328 | +0.743 [+0.663, +0.823] |
+| perfect β_pool (5 windows) alone | 1.784 | +0.287 [+0.180, +0.395] |
+| α_pool + β_pool (windows) | 0.710 | +1.361 [+1.225, +1.497] |
+| α* + β* (windows) | 0.658 | +1.413 [+1.249, +1.578] |
+| α_pool + β per QH | 0.287 | (near-tautological) |
+
+The sequential shares of the blend's |e| are α 36 %, β (5 windows) 30 % and the rest 34 %.
+
+The correlation across days of the members' own level errors (median over QH) is trees–Timestral 0.36, trees–market
+0.66 and Timestral–market 0.57. That is lower than the 0.75–0.9 of Sep–Nov in `docs/results/P/anatomy.md`, which
+used means rather than medians.
+
+The autocorrelation of α* at lags 1, 2, 3 and 7 is −0.35, −0.26, +0.18 and +0.22, which is noise at n = 14.
+
+On these days most of α is a persistent positive bias: mean α* is +1.6 ct/kWh, the bias of `BIAS_DIAG_2026-12.md`.
+
+- A trailing median of α* over the last k gate-known days gains +0.17 (k = 1), +0.38 (k = 3), +0.44 (k = 5) and
+  +0.45 [+0.29, +0.61] (k = 7) on 13 days.
+- M0 in the scorer (expanding, at least 4 training days) gains +0.55 on 10 days.
+- These are post hoc, in a regime already diagnosed as biased, and contrary to the Sep–Nov evidence above. The panel
+  decides whether M0 is worth anything in general.
+
+Partial information (`decomp.partial_info`) on these days is dominated by the mean bias. A signal of zero correlation
+with α* still "gains" +0.57, because the in-sample mean of α* is itself an oracle. On the panel the curve is computed on
+α* minus its walk-forward M0 prediction, the part that M0 does not already remove.
+
+## 4. Protocol v1 (`lab/research/cf/decomp/score.py`)
+
+- **Candidate.** A day-level feature table X, indexed by delivery day D. Each column is gate-available for D, and its
+  spec documents how that is known.
+- **Model.**
+  - `level`: f' = f − (b0 + x_D'b), one LAD fit on all QH rows of the training days.
+  - `window`: one such fit per window of A.
+  - The fit minimises Σ_d Σ_q |e_{d,q} − b0 − x_d'b| + λ‖b‖₁. This is the MAE of the corrected forecast, so the
+    estimator is the conditional median. Features are z-scored on each training set and the intercept is not
+    penalised.
+- **Walk-forward.**
+  - train(D) = {d ≤ D − known_lag}, with known_lag = 1 by default (§2), optionally limited to a rolling window.
+  - A day needs at least `min_train` training days, 28 by default; days without enough history are not scored.
+  - The model is refitted every `refit` days, daily by default.
+  - Features of D and later never enter a fit for D. Purging beyond known_lag is not needed for a day-ahead target
+    whose outcome is fully observed by the next gate.
+- **Score.**
+  - The headline is the mean over scored days of the daily blend MAE.
+  - Gains are reported against no correction and against M0, each with a 90 % circular 7-day block bootstrap.
+  - **The increment over M0 is the value of the features.**
+- **Fragility.** `fragile(X)` uses x_{D−1} for D, as if every feature were published a day later. A gain that
+  disappears is reported as fragile.
+
+## 5. Spec registry
+
+`docs/research/cf/specs/`:
+
+- `schema.json` documents the fields.
+- `lab/research/cf/decomp/spec_validate.py` validates them: structure, publication-time evidence per feature, protocol
+  version, known_lag ≥ 1, and a forward window of at least 28 days.
+- With `--freeze-check` it also verifies that the spec and its code commit are on `origin/main`, that the spec was added
+  there before the gate of `forward.start_day`, and that it has not changed since. An amendment needs a new spec_id.
+- `EXAMPLE-CF-DECOMP-000.json` is a template and is never scored.
+
+## Results to abandon (running list)
+
+- *(none yet)*
