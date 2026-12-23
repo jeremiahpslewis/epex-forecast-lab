@@ -83,6 +83,48 @@ is `move` at +0.065 [−0.003, +0.133] on 9 days, and it turns −0.04 under the
 at lag 0. A sign that flips with the timestamp marks noise. The level, its change, the spreads, the Nordic level and
 the own-error lags are all ≤ 0 against M0.
 
+## Strict panel, first 30 days (D = 11-23..12-22; code and direction check only)
+
+The run is `score_markets.py panel --min-train 10`, using CF-PANEL's strict midnight-gate panel (lab cfb3fa2, data
+6da8e40), champion.blend, the level form and an expanding window. 16–20 days are scored. Positive means better. With
+min_train 10 and fewer than 21 scored days, no spec may be frozen on this. Only a handful of the scored days fall in
+the ICON regime (D ≤ 12-02), so I don't report the regimes separately yet. The IFS-only days dominate.
+
+Increment over M0 (intercept-only own bias), deployable score, lag 0 / one-day-later:
+
+| feature | all scored days | without 12-03..12-06 |
+|---|---|---|
+| move (F_D mean − DA_{D-1} mean) | −0.100 [−0.151, −0.041] / −0.035 | −0.102 [−0.153, −0.051] / −0.047 |
+| lvl1 | −0.106 / −0.146 | −0.097 / −0.161 |
+| dlvl | −0.050 / −0.206 | −0.016 / −0.024 |
+| spread levels (FR, NL, AT, PL) | −0.167 / +0.090 | +0.031 / −0.104 |
+| spread changes | −0.357 / −0.257 | −0.345 / −0.336 |
+| nordic | −0.076 / +0.002 | −0.095 / −0.016 |
+| wd_change | −0.077 / −0.153 | −0.178 / −0.121 |
+| a1 (own error D-1) | +0.016 / −0.008 | +0.045 [+0.030, +0.060] / −0.133 |
+| a_med7 (own 7-day median) | +0.092 [−0.08, +0.26] / +0.000 | +0.191 [+0.099, +0.292] / +0.143 |
+
+M0 against no correction is −0.016 [−0.16, +0.13] on all days and +0.04 to +0.10 without the outlier days.
+
+Against the RL-adjusted target (diagnostic, post-gate TSO figures), without the outlier days, the increment over M0 is
+as follows. At sensitivity 0.25: move −0.062, lvl1 −0.083, dlvl −0.001, spreads −0.11, spread changes −0.24, nordic
+−0.08, wd_change −0.08, a1 +0.008, a_med7 −0.002. At sensitivity 0.11: move −0.078, lvl1 −0.084, dlvl −0.006, spreads
+−0.04, spread changes −0.31, nordic −0.08, wd_change −0.14, a1 +0.025, a_med7 +0.077 [+0.007, +0.147]. M0 against no
+correction on that target is +0.17 (0.25) and +0.13 to +0.15 (0.11).
+
+Reading:
+
+- **Market features.** None of the market features adds to M0, on either the deployable or the diagnostic target, at
+  either sensitivity, with or without the outlier days. All of them are worse than M0 by 0.0 to 0.35. They also fall
+  far short of CF-DECOMP's bar (rho ≥ 0.5 for about +0.04).
+- **Own-error features.** The only positive increment comes from an own-error feature, the trailing 7-day median of
+  the blend's daily error, and only once 12-03..12-06 are removed. That is B0 under another name. The trivial reading
+  is that an expanding-window M0 lags the December regime and a recency-weighted bias catches up with it. It belongs to
+  CF-DECOMP's B0 question, not to the market channel. TRIALS S005 found the same family flat on Sep–Nov.
+
 ## Results to abandon
 
 - Continuous intraday as a D-1 revision signal. It is not gate-available from public aggregates.
+- Neighbour spread levels and spread changes as level predictors. They are worse than M0 on every subset and target
+  tried, and with four regressors they overfit at this sample size. I won't retest them on the longer span except as
+  a single summary spread, if at all.
