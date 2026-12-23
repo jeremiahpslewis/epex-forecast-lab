@@ -50,6 +50,45 @@ fuel predictor must therefore work through the **persistent** component (trainin
 `co2ratio_gap` / `dgas540`), and must be tested as marginal to a gate-available trailing bias correction, not to zero.
 Fifteen days of one regime cannot separate those two.
 
+## Pre-stated hypothesis H-FUEL-1 (written 2026-12-23, before any panel day was seen)
+
+**Mechanism.** The trees (`pricepredictor.py`) average an absolute model and a model of price/gas, and neither sees
+a carbon price. The gas-relative half therefore prices CCGT at roughly gas × (1.85 + 0.37·r̄), where r̄ is the
+540-day training mean of EUA/gas. When EUA/gas is below r̄ (gas high relative to its training window), the trees
+overprice gas-marginal hours. Timestral and the market route do not have this channel: Timestral sees no gas, and
+the market route re-levels its supply shift weekly.
+
+**Variable.** `co2ratio_gap` = 0.37·(EUA − gas·r̄), EUR/MWh, from gas = THE final of gas day D-3 and EUA = the last
+auction on D-2 or earlier (lag variant: D-4 / D-3). On the panel period (2026-08-25 → 12-22) its monthly mean runs
+−18 (Aug), −23, −28, −31 (Nov), −23 (Dec), with a within-month s.d. of 1–5. It correlates −0.98 with `dgas540`, so a
+pass would mean "gas level relative to the training window", not carbon specifically.
+
+**Predicted sign and size.** In a LAD regression of the trees' own alpha_d (median over QH of the trees' error) on
+the variable, the slope b_trees < 0. The mechanism alone gives b ≈ −0.5·s/10 ct/kWh per EUR/MWh, where s is the share
+of gas-marginal QHs: about −0.025 to −0.05, or −0.05 when the target is restricted to 16–21 local. Between November
+and August that is a difference of about 0.3–0.7 ct/kWh in the trees' level.
+
+**Falsification.** Any one of these rejects the mechanism:
+1. The 90 % day-block (7-day) bootstrap interval of b_trees does not lie below zero.
+2. The interval of b_trees − b_timestral (the same days, paired) does not lie below zero. A shared loading means a
+   common level effect, not this channel, even if the blend correction gains.
+3. The result changes sign under the lag variant.
+
+**Blend test.** Walk-forward LAD (fit on d ≤ D-2) of the blend's alpha_d on the variable, reported against zero and
+as an increment over B0 (the trailing 5–7-day median of the blend's level error). The increment passes if its 95 %
+interval lies below zero.
+
+**What this adds to earlier tests.** I002 (09-08..11-07) tested gas and EUA, level and change, as linear walk-forward
+corrections of the blend's day×window miss, against zero, and found nothing. Over 61 days the 540-day training mean
+hardly moves, so I002's gas level is close to this variable for the blend. My prior that the blend test passes is
+therefore low. The new parts are (a) the member-level falsification test, which no earlier trial ran, (b) the
+comparison with B0, and (c) the LAD target. S005 and C005 found trailing bias corrections flat, so B0 itself is not
+known to help in the backtest.
+
+**Strongest case that this is trivial.** `co2ratio_gap` moves slowly. B0, or any slow level correction, absorbs
+whatever it explains, except at turning points such as the November→December fall in gas. A blend gain over B0 is
+then confined to a handful of days and will not be significant on 120 days.
+
 ## Tests planned on the backtest panel
 
 1. Ceiling: in-sample LAD of alpha_d on the oracle gas surprise. If the oracle adds < 0.03 over a constant on the
