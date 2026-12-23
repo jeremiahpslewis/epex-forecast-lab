@@ -1,0 +1,65 @@
+# CF-MARKETS: gate-available predictors of the common error from cleared auctions and neighbouring markets
+
+Status 2026-12-23: sources mapped, backfill done in scratch, and a preliminary live-day check. The panel test is waiting
+for CF-PANEL's backtest panel and CF-DECOMP's scorer. Code: `lab/research/cf/markets/`. No prices are in this
+repository. All price series and errors stay in the session scratch.
+
+## Gate and what is known at it
+
+The forecast for D is issued before D-1 00:00 Europe/Berlin. The following are known at that gate:
+
+- Day-ahead (SDAC) results for D-1 and earlier, published 13:01–13:37 Berlin on D-2. The evidence is Nord Pool's
+  data portal field `updatedAt` for GER, delivery days 2026-10-22 to 2026-12-24 (63 days; `np_pubtime.py`), which puts
+  publication 10.4–11.0 h before the gate. The unauthenticated portal returns 401 for older days, so the history uses
+  the documented lag "D-1 DA known by D-2 14:00 Berlin". The one-day-later sensitivity drops D-1 and uses D-2 and
+  earlier.
+- Our own forecast for D-1, issued at D-2 00:00 Berlin. Together with the line above, the blend's full error on D-1
+  (level and shape) is known at D's gate, because the target is the cleared auction.
+- The forecast for D itself.
+
+The following are not known at the gate:
+
+- The DA for D, which clears at noon on D-1.
+- Continuous intraday statistics for D-1. Trading in them runs until delivery on D-1, after the gate, and the public
+  aggregates (Nord Pool `IntradayMarketStatistics`) cover the whole session.
+
+The intraday auctions for D-1 would be gate-available but have no reachable source. IDA1 runs at 15:00 CET on D-2 and
+IDA2 at 22:00 CET on D-2, both before the gate. IDA3 runs at 10:00 on D-1, after it.
+
+## Sources (probed 2026-12-23 from this network)
+
+| source | reachable | content used | history | publication evidence |
+|---|---|---|---|---|
+| api.energy-charts.info `/price` | yes, with intermittent 503s from the server | DA prices for DE-LU, AT, BE, CH, CZ, DK1, DK2, FR, NL, NO2, PL, SE4 (CC BY, from SMARD) | backfilled 2025-01-01 to 2026-12-24 | none in the API; Nord Pool `updatedAt` above |
+| api.energy-charts.info `/cbet` | yes | DE scheduled commercial exchanges per border | backfilled 2025-01 to 2026-12 | none; follows the DA |
+| dataportal-api.nordpoolgroup.com `DayAheadPrices` | yes, about 2 months only (401 earlier) | `updatedAt` timestamps only | 2026-10-22 onwards | the timestamp itself |
+| Nord Pool `IntradayMarketStatistics` | yes | not used (includes post-gate trades) | | |
+| IDA prices | **no source found** | | | |
+| www.epexspot.com | 403 from the site | | | |
+| web-api.tp.entsoe.eu (carries SIDC IDA prices) | no connection, no key | | | |
+| api.netztransparenz.de, data.nordpoolgroup.com, www.eex-transparency.com | proxy 403 | | | |
+
+## Preliminary live-day check (12-10 to 12-24, team blend)
+
+This is a backtest on 14–15 live days and not a forward result. The day-block bootstrap has only two blocks, so its
+intervals are not reliable. The correction subtracts c from every quarter hour of D. Gains are in ct/kWh of daily MAE,
+and negative means better.
+
+| correction c | n | gain | 95 % block bootstrap |
+|---|---|---|---|
+| oracle alpha_D | 15 | −0.72 | [−0.84, −0.59] |
+| alpha_{D-1} | 14 | −0.25 | [−0.54, +0.03] |
+| alpha_{D-2} (one-day-later timestamp) | 13 | −0.31 | [−0.65, +0.01] |
+| median(alpha_{D-1..D-3}) | 14 | −0.38 | [−0.57, −0.17] |
+| 0.5 · alpha_{D-1} | 14 | −0.32 | [−0.46, −0.18] |
+
+The gain comes from a persistent December bias: mean alpha is +1.56, and alpha is positive on 13 of 15 days. The
+day-to-day rank correlation of alpha_D with alpha_{D-1} is −0.11. The trivial reading, a rolling intercept for a
+regime in which the blend runs high, explains the whole result. In the Sep–Nov midnight backtest
+(`docs/results/BIAS_DIAG_2026-12.md`) the bias had the opposite sign (−0.73). The panel question is therefore whether a
+rolling median bias tracks these regime changes without lagging them, and whether the market features (move from D-1's
+level, level change, neighbour spreads, day-type change) add anything beyond it.
+
+## Results to abandon
+
+- Continuous intraday as a D-1 revision signal. It is not gate-available from public aggregates.
