@@ -122,6 +122,42 @@ Reading:
   is that an expanding-window M0 lags the December regime and a recency-weighted bias catches up with it. It belongs to
   CF-DECOMP's B0 question, not to the market channel. TRIALS S005 found the same family flat on Sep–Nov.
 
+## Pre-registration CF-MARKETS-001: 7-day DE price trend (committed before the long panel)
+
+Origin: CF-DECOMP's lead (DECOMP.md §6), found post hoc on 26 strict-panel days. α* correlates −0.44 with the trend
+and the mapping α −0.40, with a regime switch inside that sample. This entry fixes the test before the long panel
+(D = 08-25..11-22) is seen. Nothing below may be tuned on that panel. If CF-DECOMP's documents change the horizon,
+that is a new spec, not this one.
+
+- **Feature:** `trend7_D` = mean DE-LU day-ahead price of D-1 minus the mean of the seven daily means of D-8..D-2,
+  in ct/kWh, with local Berlin days and all quarter hours (`features.build`, lag 0). Source: energy-charts `/price`,
+  bzn DE-LU (SMARD, CC BY).
+- **Gate-availability:** D-1's DA is published 13:01–13:37 Berlin on D-2 (Nord Pool `updatedAt`, 63 days), so it is
+  known by 14:00 on D-2, 10 h before D's gate. All other inputs are older.
+- **Horizon:** 7 days, fixed. The 3-day and 1-day versions (ρ −0.21, −0.12) are not tested as alternatives.
+- **Model:** `score.walk_forward(P, X, form='level', window=None (expanding), min_train=28, known_lag=1, lam=0,
+  standardise=True)`, champion.blend, with LAD fitted on all QH rows of the training days.
+- **Comparisons:**
+  - no correction, which is the bar alongside M0, because M0 across the regime switch is −0.01 on the panel;
+  - M0, intercept-only, in the same harness;
+  - CF-FUEL's `dgas7` alone, as the competitor (its own definition and timestamps, `lab/research/cf/fuel/features.py`);
+  - `trend7 + dgas7`;
+  - each one also with `fragile(X)`, every feature one day later.
+- **Targets:** the deployable score on P, plus the RL-adjusted target as a diagnostic at sens 0.25 and 0.11
+  (`run_panel.rl_offset`, post-gate TSO figures).
+- **Subsets reported:** all scored days; without 12-03..12-06; ICON regime (D ≤ 12-02); IFS regime (D ≥ 12-04).
+- **Script:** `lab/research/cf/markets/score_trend7.py`, run once on the panel that contains 08-25..11-22.
+- **Success:**
+  - The deployable gain vs no correction **and** vs M0 has a 90 % block-bootstrap interval above 0, on all scored days
+    and without the outlier days.
+  - The point estimate stays positive under `fragile`.
+  - The sign agrees in the ICON and IFS regimes.
+  - Below that, the result is reported as null. If `dgas7` scores the same or better, the trend adds nothing over gas.
+- **Expected size if true:** about +0.06 (CF-DECOMP's partial-information curve at ρ 0.4), which is below the
+  ρ ≥ 0.5 bar. Even a pass is a candidate for a forward spec only and not a deployable result.
+- **Smoke test:** run on the 30-day panel, where it scores 1–2 days at min_train 28. That only checks that the code
+  runs. The numbers were not read beyond the day counts.
+
 ## Results to abandon
 
 - Continuous intraday as a D-1 revision signal. It is not gate-available from public aggregates.

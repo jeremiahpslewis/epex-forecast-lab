@@ -13,6 +13,7 @@ Daily features (one row per D):
   spr_<z>               mean DA_DE(D-1) - mean DA_z(D-1), neighbour spreads
   dspr_<z>              change of that spread D-1 vs D-2
   nordic                mean of NO2, SE4 on D-1 (hydro-side level)
+  trend7                mean DA(D-1) - mean of the 7 daily means DA(D-8..D-2)   [pre-registered CF-MARKETS-001]
   wd_change             1 if D's day type (Mon-Fri / Sat / Sun-or-holiday) differs from D-1's
 """
 import glob
@@ -68,6 +69,8 @@ def build(alpha_blend: pd.Series, fmean_blend: pd.Series, lag=0, holidays=()):
         for z, m in dm.items():
             r[f"spr_{z}"] = de.get(k1, np.nan) - m.get(k1, np.nan)
             r[f"dspr_{z}"] = r[f"spr_{z}"] - (de.get(k2, np.nan) - m.get(k2, np.nan))
+        prev7 = [de.get(D - pd.Timedelta(days=i + lag), np.nan) for i in range(2, 9)]
+        r["trend7"] = de.get(k1, np.nan) - (np.mean(prev7) if not np.isnan(prev7).any() else np.nan)
         nd = [dm[z].get(k1, np.nan) for z in ("NO2", "SE4") if z in dm]
         r["nordic"] = np.nanmean(nd) if nd else np.nan
         r["wd_change"] = float(day_type(D, holidays) != day_type(D - pd.Timedelta(days=1), holidays))
