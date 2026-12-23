@@ -69,6 +69,25 @@ CF-DECOMP's calibration says that at ρ = 0.3 a signal is worth about +0.01 and 
 On these 9 days the fuel features only add noise to M0. My stand-in scorer agreed with this one on M0 (0.49 on 8
 days) and has been removed in favour of it.
 
+### All features, deployable and vs the RL-adjusted target (live record, `run_tests.py --live --min-train 5`)
+
+Gain vs M0 (ct/kWh, 90 % block CI; positive = better). Under lag+1 every feature is one day later, and one fewer day
+is scored. The RL-adjusted column is diagnostic only, because it uses TSO figures published after the gate.
+
+| feature | deployable, gate | deployable, lag+1 | RL-adjusted, gate | RL-adjusted, lag+1 |
+|---|---|---|---|---|
+| `co2ratio_gap` | −0.107 [−0.225, +0.002] | −0.121 [−0.169, −0.074] | −0.013 [−0.237, +0.200] | −0.228 [−0.408, −0.047] |
+| `dgas540` | −0.072 [−0.164, +0.019] | −0.092 [−0.138, −0.047] | −0.005 [−0.209, +0.193] | −0.176 [−0.323, −0.030] |
+| `dgas7` | −0.021 [−0.134, +0.094] | −0.078 [−0.157, +0.002] | −0.107 [−0.318, +0.108] | −0.029 [−0.100, +0.041] |
+| `dgas28` | −0.023 [−0.103, +0.049] | −0.083 [−0.109, −0.058] | +0.048 [−0.139, +0.192] | −0.106 [−0.186, −0.026] |
+| `deua7` | −0.073 [−0.105, −0.041] | +0.001 [−0.028, +0.030] | −0.039 [−0.092, +0.014] | +0.044 [−0.010, +0.098] |
+| `dsrmc7` | −0.036 [−0.153, +0.086] | −0.080 [−0.174, +0.014] | −0.131 [−0.354, +0.098] | −0.030 [−0.115, +0.055] |
+
+No feature improves on M0 in any of the 24 cells: every point estimate is negative or has an interval that spans 0.
+The one positive deployable-or-diagnostic cell at the gate (`dgas28` against the RL-adjusted target, +0.048) changes
+sign under lag+1. On 9 days of one regime this shows only that no fuel feature carries a large signal; the panel
+decides.
+
 ## Pre-stated hypothesis H-FUEL-1 (written 2026-12-23, before any panel day was seen)
 
 **Mechanism.** The trees (`pricepredictor.py`) average an absolute model and a model of price/gas, and neither sees
