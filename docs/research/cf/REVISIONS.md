@@ -159,6 +159,25 @@ native ICON and +4.5 with IFS, so the weather does not explain that day. The RL 
 −1.35 GW with native ICON and +1.39 GW with IFS. Neither input is right in level, because the boosters are trained on
 short-lead archive weather and served 2-day forecasts.
 
+**Errors against the TSO day-ahead figures** (GW, mean over the days; the question CF-DECOMP's two frames turn on):
+
+| arm | wind | load | solar | RL (trees) |
+|---|---|---|---|---|
+| Nov, ICON-first (7 days) | +1.37 | −0.51 | −0.14 | −1.75 |
+| Nov, IFS-only | −1.59 | −0.42 | +0.04 | +1.13 |
+| Dec, native ICON-EU (4 days) | **+2.69** | +1.49 | +0.14 | −1.35 |
+| Dec, IFS-only | **−0.06** | +1.56 | +0.22 | +1.39 |
+
+By day, the native-ICON wind error is +2.55, +2.79, +2.37 and +3.06 GW on 12-12, 12-14, 12-18 and 12-21. So in December
+ICON over-forecast the wind against the TSO figure by about 2.7 GW, about 0.7 GW of which is native ICON-EU being windier
+than the regular-grid ICON (validation above). IFS wind was about unbiased. The premise of frame B, that ICON
+over-forecast December wind by about 2 GW, holds for RL.
+
+The price response is smaller than November's, though. The blend level moves +0.31 for +2.74 GW (about 0.11 ct/kWh per
+GW), against +0.71 for +2.88 GW in November (0.25). In price terms the IFS share of December's alpha is therefore about
+0.3, which is close to CF-DECOMP's frame A. Against the truth, IFS is the better wind input in December. The mismatch
+sits in the boosters, which were trained on ICON-first short-lead history, not in IFS being a worse forecast.
+
 **What holds and what does not** (7 November days and 4 December days, all tentative):
 
 - The substitution's effect on residual load is robust: +2.9 GW in November, +2.7 GW in December.
@@ -182,7 +201,7 @@ residual-load inputs, which removes a known +2.8 GW RL shift.
 | (b) retrain the RL boosters on IFS (train and serve on the same model) | the S3 rolling IFS series reaches back to 2024-01, so a 540-day IFS-only grid store can be built (`bootstrap_stores.py --parts weather-s3` with an IFS-only blend); run it as a new shadow or champion variant | about 1 day, plus backtest re-qualification; tier 2, because the champion is frozen | moderate: IFS's 3-hourly steps are weaker for solar; 120 m wind comes from 100 m by a power law; training is still short-lead history served with 2-day forecasts, as now | `ICON_IFS.md` arm C: IFS-trained boosters about as good as ICON-trained ones at this lead; removes the mismatch for as long as IFS is published |
 | (c) DWD opendata directly | GRIB2 on the icosahedral grid under the new `/weather/nwp/v1/m/<model>/p/<VAR>/` tree; eccodes; many per-step files each night | 3–5 days | high: paths already moved once; nightly bandwidth and time budget; a new host dependency | as (a), but independent of Open-Meteo |
 
-**Recommendation: (b) as a shadow.** It is the durable option and depends on nothing that has already broken.
+**Recommendation: (b) as a shadow.** Draft spec: `docs/research/cf/specs/CF-REVISIONS-001-draft.md`. It is the durable option and depends on nothing that has already broken.
 **The strongest argument against it:** the measured MAE effect of the mismatch is close to zero, so this is
 housekeeping with low priority for MAE. The December level error is mostly elsewhere.
 
