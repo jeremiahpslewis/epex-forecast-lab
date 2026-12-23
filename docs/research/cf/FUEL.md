@@ -1,0 +1,150 @@
+# CF-FUEL: fuel and carbon predictors of the shared level error (working draft)
+
+Status 2026-12-23: sources and features built; results below are **preliminary, in-sample, on 15 live days**
+(12-10 to 12-24) and only bound what the backtest panel can show. Nothing here is a frozen spec.
+
+## Sources
+
+| series | source (host) | reachable here | history | publication vs gate (D-1 00:00 Berlin) | revised? | used as |
+|---|---|---|---|---|---|---|
+| THE gas, final VTP daily average | api.tradinghub.eu `PricesEnergyImbalance` | yes | 2023-01-01 → (final of a gas day seen by ~13 h after it ends; probe of 2026-12-23 19:10 local had finals to gas day 12-22) | gas day D-3 ended D-2 06:00, final out by D-2 ~19:00 → ≥5 h before the gate; forward probe running every 3 h to confirm | history is final only | predictor (`gas`, D-3 final; lag variant D-4) |
+| THE gas, preliminary (yesterday / today / tomorrow) | api.tradinghub.eu `PricesEnergyImbalancePreliminary` | yes | now only (no archive) | gas day D-1 "tomorrow" value present at 19:10 local on D-2 | replaced by final; the "yesterday" preliminary equalled the final in the 12-23 probe | members' own input; not a predictor (no history) |
+| EUA, EEX primary-market auctions | public.eex-group.com `eua-auction-report/…-<year>-data.xlsx` | yes | 2023-01-09 → 2026-12-14 (871 auctions; none from mid-December to early January) | auctions close 11:00 local, results timestamped to the ms; use auctions on D-2 or earlier (≥13 h margin); lag variant D-3 | clearing prices are not revised | predictor (`eua`) |
+| TTF day-ahead / front month, Brent, API2 coal | query1/query2.finance.yahoo.com, fred.stlouisfed.org, stooq.com, ice.com | **blocked** | – | – | – | not requested; TTF tracks THE closely, coal and oil are second order for the DE level |
+| EU gas storage | agsi.gie.eu | **blocked** | – | – | – | not requested |
+
+EEX and THE licences for redistribution are unclear, so the fetched values stay in scratch; only the fetch code
+(`lab/research/cf/fuel/fetch_fuel.py`) is committed.
+
+## Mechanisms and features (`lab/research/cf/fuel/features.py`)
+
+- The **market route** prices carbon at a constant 75 EUR/t (`marketroute.CARBON_PRICE`), but its supply shift is
+  re-levelled on the last 7 days, so a constant carbon error cancels; only EUA moves within about a week can matter
+  (`deua7`, p90 |change| 2.2 EUR/t ≈ 0.08 ct/kWh at CCGT intensity). Bound: negligible.
+- The **trees** carry no carbon. Half of the trees forecast is a model of price/gas, which implicitly assumes the
+  training window's mean EUA/gas ratio. `co2ratio_gap` = 0.37·(EUA − gas·mean₅₄₀(EUA/gas)), EUR/MWh of CCGT cost.
+  It was −16 to −25 on the live days (gas far above its 540-day mean), which by this mechanism alone would push the
+  trees about +1 ct/kWh too high in gas-marginal hours. This is the one fuel mechanism with a plausible size.
+  It is collinear with `dgas540` (gas level against the training window) and the two cannot be told apart.
+- Gas momentum `dgas7`, `dgas28`; SRMC changes `dsrmc*` (1.85·gas + 0.37·EUA, the market route's cost index);
+  `gas_out_of_range` (gas outside the training window's range; zero on the live days).
+- Oracle diagnostics, **not gate-available**: gas day D final minus gas day D-1 final (`oracle_gas_D_minus_used`).
+
+## Preliminary results (live days, in-sample, team blend, n = 13–15 days)
+
+alpha_d = median over QH of the team blend's error. Mean alpha +1.56 ct/kWh, positive on 13 of 15 days; members are
+all similar (trees +1.82, Timestral +1.43, market +1.57).
+
+| in-sample LAD correction of alpha_d | MAE gain, ct/kWh (7-day block 95 % CI) |
+|---|---|
+| oracle alpha_d (bound) | −0.724 |
+| constant only (look-ahead: the period's median) | −0.606 [−0.692, −0.463] |
+| constant + oracle gas surprise (slope −0.143 ct/kWh per EUR/MWh) | −0.631 [−0.677, −0.486] |
+| constant + `dgas7` | −0.660 [−0.724, −0.487] |
+| constant + `co2ratio_gap` | −0.615 [−0.706, −0.475] |
+
+Reading: on these days the level miss is almost all a persistent offset. Even perfect knowledge of the next gas day
+adds 0.025 beyond a constant. The oracle slope (−0.14 ct/kWh per EUR/MWh) is close to the CCGT heat-rate value
+(0.185), so the mapping is economically sensible, but the gas surprise D vs D-1 is not predictable at the gate. Any
+fuel predictor must therefore work through the **persistent** component (training-window level effects such as
+`co2ratio_gap` / `dgas540`), and must be tested as marginal to a gate-available trailing bias correction, not to zero.
+Fifteen days of one regime cannot separate those two.
+
+## Live days, walk-forward with CF-DECOMP's scorer (preliminary, 9 scored days)
+
+`lab/research/cf/decomp/score.py`: walk_forward with form='level', expanding window, min_train=5 (lowered from 28 so
+that the live days can be scored at all), and known_lag=1, on champion.blend for 12-10..12-24. Gains are given as
+MAE(none) − MAE(candidate), so positive means better. Intervals are 90 % 7-day block bootstrap intervals.
+
+| candidate | gain vs none | gain vs M0 |
+|---|---|---|
+| M0 (intercept only, the blend's own trailing bias) | +0.507 [+0.293, +0.722] | – |
+| + `co2ratio_gap` | +0.400 [+0.271, +0.529] | −0.107 [−0.225, +0.002] |
+| + `dgas7` | +0.487 [+0.223, +0.751] | −0.021 [−0.134, +0.094] |
+
+Correlation with the remainder, alpha_d minus the M0 correction of the same day (Spearman / Pearson, 9 days):
+`co2ratio_gap` +0.28 / +0.13 (H-FUEL-1 predicts a negative sign), `dgas7` +0.43 / +0.24, `deua7` +0.14 / +0.08.
+CF-DECOMP's calibration says that at ρ = 0.3 a signal is worth about +0.01 and at ρ = 0.5 about +0.04.
+
+On these 9 days the fuel features only add noise to M0. My stand-in scorer agreed with this one on M0 (0.49 on 8
+days) and has been removed in favour of it.
+
+### All features, deployable and vs the RL-adjusted target (live record, `run_tests.py --live --min-train 5`)
+
+Gain vs M0 (ct/kWh, 90 % block CI; positive = better). Under lag+1 every feature is one day later, and one fewer day
+is scored. The RL-adjusted column is diagnostic only, because it uses TSO figures published after the gate.
+
+| feature | deployable, gate | deployable, lag+1 | RL-adjusted, gate | RL-adjusted, lag+1 |
+|---|---|---|---|---|
+| `co2ratio_gap` | −0.107 [−0.225, +0.002] | −0.121 [−0.169, −0.074] | −0.013 [−0.237, +0.200] | −0.228 [−0.408, −0.047] |
+| `dgas540` | −0.072 [−0.164, +0.019] | −0.092 [−0.138, −0.047] | −0.005 [−0.209, +0.193] | −0.176 [−0.323, −0.030] |
+| `dgas7` | −0.021 [−0.134, +0.094] | −0.078 [−0.157, +0.002] | −0.107 [−0.318, +0.108] | −0.029 [−0.100, +0.041] |
+| `dgas28` | −0.023 [−0.103, +0.049] | −0.083 [−0.109, −0.058] | +0.048 [−0.139, +0.192] | −0.106 [−0.186, −0.026] |
+| `deua7` | −0.073 [−0.105, −0.041] | +0.001 [−0.028, +0.030] | −0.039 [−0.092, +0.014] | +0.044 [−0.010, +0.098] |
+| `dsrmc7` | −0.036 [−0.153, +0.086] | −0.080 [−0.174, +0.014] | −0.131 [−0.354, +0.098] | −0.030 [−0.115, +0.055] |
+
+No feature improves on M0 in any of the 24 cells: every point estimate is negative or has an interval that spans 0.
+The one positive deployable-or-diagnostic cell at the gate (`dgas28` against the RL-adjusted target, +0.048) changes
+sign under lag+1. On 9 days of one regime this shows only that no fuel feature carries a large signal; the panel
+decides.
+
+## Pre-stated hypothesis H-FUEL-1 (written 2026-12-23, before any panel day was seen)
+
+**Mechanism.** The trees (`pricepredictor.py`) average an absolute model and a model of price/gas, and neither sees
+a carbon price. The gas-relative half therefore prices CCGT at roughly gas × (1.85 + 0.37·r̄), where r̄ is the
+540-day training mean of EUA/gas. When EUA/gas is below r̄ (gas high relative to its training window), the trees
+overprice gas-marginal hours. Timestral and the market route do not have this channel: Timestral sees no gas, and
+the market route re-levels its supply shift weekly.
+
+**Variable.** `co2ratio_gap` = 0.37·(EUA − gas·r̄), EUR/MWh, from gas = THE final of gas day D-3 and EUA = the last
+auction on D-2 or earlier (lag variant: D-4 / D-3). On the panel period (2026-08-25 → 12-22) its monthly mean runs
+−18 (Aug), −23, −28, −31 (Nov), −23 (Dec), with a within-month s.d. of 1–5. It correlates −0.98 with `dgas540`, so a
+pass would mean "gas level relative to the training window", not carbon specifically.
+
+**Predicted sign and size.** In a LAD regression of the trees' own alpha_d (median over QH of the trees' error) on
+the variable, the slope b_trees < 0. The mechanism alone gives b ≈ −0.5·s/10 ct/kWh per EUR/MWh, where s is the share
+of gas-marginal QHs: about −0.025 to −0.05, or −0.05 when the target is restricted to 16–21 local. Between November
+and August that is a difference of about 0.3–0.7 ct/kWh in the trees' level.
+
+**Falsification.** Any one of these rejects the mechanism:
+1. The 90 % day-block (7-day) bootstrap interval of b_trees does not lie below zero.
+2. The interval of b_trees − b_timestral (the same days, paired) does not lie below zero. A shared loading means a
+   common level effect, not this channel, even if the blend correction gains.
+3. The result changes sign under the lag variant.
+
+**Blend test.** Walk-forward LAD (fit on d ≤ D-2) of the blend's alpha_d on the variable, reported against zero and
+as an increment over B0 (the trailing 5–7-day median of the blend's level error). The increment passes if its 95 %
+interval lies below zero.
+
+**What this adds to earlier tests.** I002 (09-08..11-07) tested gas and EUA, level and change, as linear walk-forward
+corrections of the blend's day×window miss, against zero, and found nothing. Over 61 days the 540-day training mean
+hardly moves, so I002's gas level is close to this variable for the blend. My prior that the blend test passes is
+therefore low. The new parts are (a) the member-level falsification test, which no earlier trial ran, (b) the
+comparison with B0, and (c) the LAD target. S005 and C005 found trailing bias corrections flat, so B0 itself is not
+known to help in the backtest.
+
+**Strongest case that this is trivial.** `co2ratio_gap` moves slowly. B0, or any slow level correction, absorbs
+whatever it explains, except at turning points such as the November→December fall in gas. A blend gain over B0 is
+then confined to a handful of days and will not be significant on 120 days.
+
+**A check against CF-DECOMP's RL-adjusted bias (DECOMP.md §3, added before the panel was seen).** With residual load
+priced at the TSO figure, the price models' level bias is about +0.65 ct/kWh in November and +1.0 in December.
+H-FUEL-1 predicts the opposite direction. `co2ratio_gap` went from −31 (Nov) to −23 (Dec), so the mechanism would
+lower the trees' overpricing by about 0.2–0.4 ct/kWh in December. In month means this is a second sign against
+H-FUEL-1. A plain "falling gas, lagging models" story fits the rise better: gas fell from 88 to 73. But that story is
+about the speed at which the members adapt (`dgas7`, `dgas28`), not about the training-window level. The panel will
+score both against raw alpha and against alpha net of the RL channel.
+
+## Tests planned on the backtest panel
+
+1. Ceiling: in-sample LAD of alpha_d on the oracle gas surprise. If the oracle adds < 0.03 over a constant on the
+   panel, close the short-run gas line.
+2. Main test: walk-forward LAD (`lab/research/cf/decomp/score.py`, known_lag=1, expanding) of alpha_d on `co2ratio_gap` and on
+   `dgas540`, against (a) no correction and (b) a trailing-median bias correction alone. Gain with 7-day block CI.
+3. Falsification of the trees mechanism: the trees' own alpha should load on `co2ratio_gap` more than Timestral's.
+   If it does not, the mechanism is wrong even if the blend regression shows a gain.
+4. Targets: raw alpha_d and alpha_d net of the RL channel (CF-DECOMP's target). For every test, also report ρ against alpha net of M0, alongside the slope.
+5. Regimes (16–21 local, high/low residual load) and the one-day-later timestamp shift.
+
+## Abandoned
+- EUA through the market route's frozen carbon (bounded at ~0.08 ct/kWh by the 7-day re-levelling).

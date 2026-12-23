@@ -1,0 +1,64 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CF correction spec (protocol v1); enforced by lab/research/cf/decomp/spec_validate.py",
+  "type": "object",
+  "required": ["spec_id", "title", "owner_session", "created", "protocol_version", "blend", "features", "model", "code", "forward", "backtest"],
+  "properties": {
+    "spec_id": {"type": "string", "pattern": "^CF-(MARKETS|FUEL|REVISIONS|DECOMP|PANEL)-[0-9]{3}$"},
+    "title": {"type": "string"},
+    "owner_session": {"type": "string"},
+    "created": {"type": "string", "format": "date"},
+    "protocol_version": {"const": 1},
+    "blend": {"type": "string", "description": "the member corrected, normally champion.blend (the issued team forecast)"},
+    "features": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "source", "series", "transform", "publication"],
+        "properties": {
+          "name": {"type": "string", "description": "column name in the feature table X"},
+          "source": {"type": "string", "description": "host / dataset / document type"},
+          "series": {"type": "string", "description": "exactly which value for delivery day D (e.g. gas day D-1 settlement as published by ...)"},
+          "transform": {"type": "string", "description": "code path module:function that builds the column"},
+          "publication": {
+            "type": "object",
+            "required": ["evidence", "evidence_ref", "available_by_h", "margin_h"],
+            "properties": {
+              "evidence": {"enum": ["probe", "documented", "conservative_lag"]},
+              "evidence_ref": {"type": "string", "description": "probe log path, documentation URL, or the lag rule and why it is conservative"},
+              "available_by_h": {"type": "number", "description": "latest publication time, hours relative to the gate of D (D-1 00:00 Berlin); negative = before the gate"},
+              "margin_h": {"type": "number", "minimum": 0, "description": "safety margin; available_by_h + margin_h must be < 0"}
+            }
+          }
+        }
+      }
+    },
+    "model": {
+      "type": "object",
+      "required": ["form", "estimator", "lam", "standardise", "window", "min_train", "known_lag", "refit"],
+      "properties": {
+        "form": {"enum": ["level", "window"]},
+        "estimator": {"enum": ["lad"]},
+        "lam": {"type": "number", "minimum": 0, "description": "L1 penalty on standardised slopes (intercept unpenalised)"},
+        "standardise": {"type": "boolean"},
+        "window": {"type": ["integer", "null"], "description": "rolling training window in days; null = expanding"},
+        "min_train": {"type": "integer"},
+        "known_lag": {"type": "integer", "minimum": 1},
+        "refit": {"type": "integer", "minimum": 1, "description": "refit every n days"}
+      }
+    },
+    "code": {
+      "type": "object", "required": ["commit", "entrypoint"],
+      "properties": {"commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"}, "entrypoint": {"type": "string"}}
+    },
+    "forward": {
+      "type": "object", "required": ["start_day", "n_days", "criterion"],
+      "properties": {
+        "start_day": {"type": "string", "format": "date", "description": "first delivery day scored; the spec must be on main before its gate"},
+        "n_days": {"type": "integer", "minimum": 28},
+        "criterion": {"type": "string"}
+      }
+    },
+    "backtest": {"type": "object", "required": ["label"], "properties": {"label": {"type": "string", "pattern": "[Bb]acktest"}}}
+  }
+}
