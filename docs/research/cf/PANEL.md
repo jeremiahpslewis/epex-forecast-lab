@@ -62,14 +62,57 @@ the extra staleness of the panel lands in the shared components alpha_d and beta
 Not bit-identical by construction (weather staging differs, see above). The panel's harness itself is deterministic:
 champion on 2026-12-21 and 12-22 run in two scratch directories gave identical MAEs (4.229 and 2.823 ct/kWh blend).
 
-(table of |panel − live| per member and component on 2026-12-10..12-22: pending)
+Live days usable for the comparison are 2026-12-10..12-22 at the midnight gate (days up to 12-07 were issued at the
+noon gate; 12-08 and 12-09 have no live forecast); matched and matchedifs have 11 of those days, champion and upstream
+12. Values in ct/kWh, means over days of the per-day mean over quarter hours. Script: `/tmp/lab_sp/cmp_live2.py`
+(scratch, reads prices).
+
+| member | component | days | mean abs(panel − live) | mean (panel − live) | MAE panel | MAE live | corr |
+|---|---|---|---|---|---|---|---|
+| champion | blend | 12 | 0.480 | −0.005 | 2.138 | 2.126 | 0.984 |
+| champion | market | 12 | 0.462 | 0.003 | 2.121 | 2.113 | 0.980 |
+| champion | timestral | 12 | 0.545 | −0.199 | 1.725 | 1.909 | 0.981 |
+| champion | trees | 12 | 0.747 | 0.180 | 2.673 | 2.471 | 0.973 |
+| matched | blend | 11 | 0.376 | 0.118 | 2.200 | 2.117 | 0.988 |
+| matchedifs | blend | 11 | 0.391 | 0.080 | 2.274 | 2.222 | 0.986 |
+| upstream | blend | 12 | 0.801 | 0.089 | 2.171 | 2.118 | 0.940 |
+
+The gap is about a fifth to a third of the MAE and roughly level-neutral for the blends; the trees run higher in the
+panel and the timestral lower, which fits staler weather acting mainly through the weather-heavy trees.
+
+What matters for the decomposition is whether the panel's errors split the way live errors do. On the 11 days with all
+four members (D, QH, member cells; script `/tmp/lab_sp/cmp_common.py`):
+
+| | mean square | share alpha_d | share alpha_d + beta_{d,h} |
+|---|---|---|---|
+| panel error | 8.81 | 0.531 | 0.903 |
+| live error | 8.23 | 0.533 | 0.893 |
+| panel − live gap | 0.60 | 0.151 | 0.527 |
+
+The common component (member mean per D and QH) of panel and live errors correlates at 0.965 (rms 2.82 vs 2.71); the
+member residual eps at 0.836 (rms 0.92 vs 0.94). About half of the panel–live gap is common to all members, which is
+the shared-weather effect expected from the staleness above. Limits: 11 days, all in the IFS-only weather regime, all
+in December; whether the same holds in the ICON era cannot be checked against live (no live midnight-gate days then).
 
 ## Live-like variant
 
 `replay_stores.py` rebuilds for day D what a live fetch at the gate would have seen (archive before the gate, then per
 model the newest S3 run with `created_at` <= gate; IFS for matchedifs via `ifs_live.py --asof gate`; grid previous-runs
-with every not-yet-genuine value removed), and the harness runs on its live path (`FAITHFUL_LIVE=1`). (results pending)
+with every not-yet-genuine value removed), and the harness runs on its live path (`FAITHFUL_LIVE=1`). On D = 2026-12-21 the replay moved
+closer to live than the strict panel for every component (mean abs difference to live, replay vs panel: blend 0.40 vs
+0.68, timestral 0.13 vs 0.39, market 0.16 vs 0.28, trees 1.09 vs 1.86; matched blend 0.35 vs 0.49; matchedifs blend
+0.46). About 1 ct/kWh on the trees is unexplained; candidates are the rolling vs data_run read and differences between
+the archive copies. Replay stores exist for 12-18..12-22; harness runs on them are pending. Open check before any
+matchedifs replay is trusted: `ifs_live.py --asof` reported recomputing archive rows to 12-26, so its archive copy may
+hold runs created after the gate.
 
 ## Known gaps
 
-(pending)
+- `app` has no backtest path and is not in the panel. It is not a near-copy of the champion live (mean abs difference
+  0.170 ct/kWh, MAE 2.054 vs 2.126 over 12 days), so its absence is a real omission for the decomposition.
+- `naive` (same local QH at D-7) is a price series and is never published; `load_panel.py` builds it from prices.
+- Span start is bounded by the S3 data_run retention (runs from about 2026-09-21; 09-20 is partly deleted). Days
+  2026-08-25..09-24 need previous-runs API vintages (quota-limited, pending), labelled per day in the manifest.
+- No DWD ICON on S3 after 2026-11-30: the panel has an ICON era and an IFS-only era, and so does live. Any
+  decomposition across the span should allow a break there.
+- The agreement with live is measured on 11–12 December days only.
