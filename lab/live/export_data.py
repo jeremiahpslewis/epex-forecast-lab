@@ -20,8 +20,11 @@ Parts (--part, default all):
   research  (CF panel, 2026-12-23; research output only, never a live record) the midnight-gate backtest panel of one
               delivery day D, built by lab/research/cf/panel/build_csvs.py:
               research/backtest_midnight/<D>/  exactly the files named in $LAB_SP/cf_panel/publish/<D>/SHA256SUMS, which
-                               may only be forecast_<D>_<member>.csv (member champion, matched, matchedifs, upstream) and
-                               manifest_<D>.json, plus SHA256SUMS (sha256sum -c before and after). The CSVs get the
+                               may only be forecast_<D>_<member>.csv (member champion, matched, matchedifs, upstream),
+                               tso_<D>.csv (TSO day-ahead load/wind/solar in GW, an oracle reference) and
+                               manifest_<D>.json, plus SHA256SUMS (sha256sum -c before and after).
+              research/backtest_midnight_live_like/<D>/  the same from $LAB_SP/cf_panel/publish_live_like/<D>/
+                               (--weather-mode live_like: the panel re-run on the stores a live fetch at the gate saw). The CSVs get the
                                same no-prices check as the live forecasts (DE prices of D, D-1, D-7 from the scratch
                                stores); the manifest must parse as JSON and hold no numeric list of 24 or more values.
   scores    after scoring (prices on D-1 afternoon, residual load on D+1):
@@ -226,11 +229,12 @@ def no_prices_check(d: date, live: str, names, extra_stores=()):
 
 
 RESEARCH_MEMBERS = ("champion", "matched", "matchedifs", "upstream")
-RESEARCH_DIR = "research/backtest_midnight"
+RESEARCH_DIRS = {"strict": ("cf_panel/publish", "research/backtest_midnight"),
+                 "live_like": ("cf_panel/publish_live_like", "research/backtest_midnight_live_like")}
 
 
 def read_research_sums(fn: str, d: str) -> dict:
-    ok_name = re.compile(rf"^(forecast_{d}_({'|'.join(RESEARCH_MEMBERS)})\.csv|manifest_{d}\.json)$")
+    ok_name = re.compile(rf"^(forecast_{d}_({'|'.join(RESEARCH_MEMBERS)})\.csv|tso_{d}\.csv|manifest_{d}\.json)$")
     sums = {}
     for line in open(fn):
         m = re.fullmatch(r"([0-9a-f]{64})  (\S+)\n?", line)
@@ -239,9 +243,9 @@ def read_research_sums(fn: str, d: str) -> dict:
         h, name = m.groups()
         check_allowed(name)
         if not ok_name.match(name):
-            raise Refused(f"refused: {name} (named in {fn}) is not a panel forecast or manifest of {d}")
+            raise Refused(f"refused: {name} (named in {fn}) is not a panel forecast, TSO reference or manifest of {d}")
         sums[name] = h
-    if not any(n.endswith(".csv") for n in sums):
+    if not any(n.startswith("forecast_") for n in sums):
         raise Refused(f"refused: {fn} names no forecast")
     return sums
 
@@ -311,7 +315,9 @@ def main():
                     help="all = forecast and scores (weather is exported on its own)")
     ap.add_argument("--commit", action="store_true", help="git add + commit exactly the written paths (no push)")
     ap.add_argument("--dry-run", action="store_true", help="only print what would be copied")
+    ap.add_argument("--weather-mode", choices=sorted(RESEARCH_DIRS), default="strict", help="--part research only")
     a = ap.parse_args()
+    RESEARCH_SRC, RESEARCH_DIR = RESEARCH_DIRS[a.weather_mode]
     d = date.fromisoformat(a.day)
     ds = d.isoformat()
     global DATA
@@ -350,7 +356,7 @@ def main():
                 same = os.path.exists(dst) and open(dst, "rb").read() == open(lab, "rb").read()
                 plan.append(("same" if same else "copy", lab, dst))
         if a.part == "research":
-            src = f"{SP}/cf_panel/publish/{ds}"
+            src = f"{SP}/{RESEARCH_SRC}/{ds}"
             sums = read_research_sums(f"{src}/SHA256SUMS", ds)
             print(f"source {src}: sha256sum -c: {len(sha256sum_c(src))} OK")
             no_prices_check(d, src, sums, extra_stores=[f"{SP}/live_data/prices_v3_DE_LU.json.gz",
