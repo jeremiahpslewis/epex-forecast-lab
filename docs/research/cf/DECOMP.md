@@ -200,7 +200,89 @@ split by the flag where both regimes occur.
   there before the gate of `forward.start_day`, and that it has not changed since. An amendment needs a new spec_id.
 - `EXAMPLE-CF-DECOMP-000.json` is a template and is never scored.
 
+## 6. Strict panel, D = 2026-11-23..12-22 (30 days; CF-PANEL, data main 6da8e40; backtest, post hoc)
+
+The champion was run at the midnight gate on strict weather vintages, at least 48 h old at valid time.
+
+- Weather regime is taken from the manifest's `icon_share_DE`: ICON through 12-02 (10 days), mixed on 12-03, and
+  IFS-only from 12-04 (19 days).
+- Every mean is given with and without the outlier days 12-03..12-06 (PANEL.md). On 12-03 every member missed by 18 to
+  27 ct/kWh.
+- Thirty days is too short for walk-forward fits with `min_train = 28`. The M0 rows use `min_train = 7`, and no spec
+  is frozen on this sample.
+
+### 6.1 Decomposition (champion blend; M = the three champion members)
+
+| | all 30 | excluding 12-03..06 (26) | ICON (10) | IFS, excluding outliers (16) |
+|---|---|---|---|---|
+| blend MAE | 2.770 | 2.125 | 2.038 | 2.179 |
+| perfect α\* | +0.736 [+0.547, +0.923] | +0.614 [+0.411, +0.833] | +0.700 [+0.379, +1.008] | +0.560 [+0.418, +0.705] |
+| perfect β (5 windows) alone | +0.309 | +0.373 | | |
+| perfect α\* + β\* | +1.730 | +1.300 | | |
+| shares α / β / rest | 26 / 34 / 40 % | 29 / 31 / 40 % | 34 / 28 / 37 % | 25 / 32 / 42 % |
+| α\* mean (sd) | −0.23 (4.50) | +0.40 (1.84) | **−1.08** (1.92) | **+1.32** (1.05) |
+| member level-error correlation (trees–Timestral, trees–market, Timestral–market) | 0.96, 0.94, 0.96 | 0.79, 0.84, 0.82 | 0.90, 0.85, 0.86 | 0.36, 0.69, 0.59 |
+| ACF of α\*, lags 1/2/7 | +0.12 / −0.07 / +0.11 | +0.51 / +0.29 / +0.46 | | |
+
+- **Extended member set.** Adding `matched`, `matchedifs` and upstream to the pooled median barely changes the
+  oracles: perfect α_pool gains +0.721 on all 30 days and +0.598 without the outliers.
+- **Upstream is the least common member.** Its level error correlates 0.55–0.65 with the champion members, excluding
+  the outliers.
+- **The sample is dominated by four days.** The sd of α\* is 4.50 with them and 1.84 without them. Everything below
+  uses the 26 days unless stated.
+
+### 6.2 Fidelity to the live record
+
+On the 12 days that both the strict panel and the issued live record cover (12-10..12-22, champion present):
+
+| | strict | live |
+|---|---|---|
+| blend MAE | 2.138 | 2.126 |
+| shares α / β / rest | 34 / 32 / 34 % | 35 / 31 / 33 % |
+| α\* mean (sd) | 1.66 (0.94) | 1.68 (0.94) |
+
+The two α\* series correlate 0.88, and their days differ by 0.35 on average. On these days the strict panel
+reproduces the live decomposition, and the staler strict weather explains almost none of α. The live_like panel will
+test this properly.
+
+### 6.3 The level bias changes sign with the regime
+
+| regime | RL error, GW | α\* | RL channel at 0.25 / 0.11 | mapping α_adj at 0.25 / 0.11 |
+|---|---|---|---|---|
+| ICON (11-23..12-02) | −2.94 | −1.08 | −0.73 / −0.32 | **−0.42 / −0.75** |
+| IFS (12-04..12-22, excluding outliers) | +1.27 | +1.32 | +0.32 / +0.14 | **+1.05 / +1.21** |
+
+- The price-mapping error given the TSO's RL is negative in late November and positive in December. It is not a
+  stable model bias.
+- The native ICON December reruns (§3) put the December mapping bias at about +1.3 even with ICON weather. So the sign
+  change follows the calendar, not the weather source, unless the zone weather matters more than the A/B found.
+- **Lead for CF-MARKETS, post hoc and exploratory, not a candidate.** Over the 26 days, α\* correlates with the
+  gate-known 7-day trend of the daily mean DE price at −0.44, and α_adj at −0.40. The trend is the price of D−1 minus
+  the mean of D−8..D−2. Falling prices go with forecasts that are too high, as if the models lag the price level.
+  - At 3 days the correlation is −0.21, and at 1 day −0.12.
+  - At ρ ≈ 0.4 the partial-information curve gives about +0.06 of the +0.56 bound, below the ρ ≥ 0.5 bar.
+  - The sample has a regime switch inside it, so this is a direction to test on the long panel and nothing more.
+
+### 6.4 M0 / B0 on the panel
+
+| | n | gain vs none |
+|---|---|---|
+| M0 expanding, all | 23 | −0.011 [−0.143, +0.115] |
+| M0 expanding, excluding outliers | 19 | −0.022 [−0.154, +0.106] |
+| M0 rolling 28 d | | about the same |
+| own-error features (lag 1 + trailing-7 median), excluding outliers | 11 | +0.199 [+0.091, +0.308]; +0.067 [−0.032, +0.165] beyond M0 |
+| M0 on the RL-adjusted target, excluding outliers (diagnostic) | | +0.107 [+0.041, +0.176] at 0.25; +0.060 [−0.020, +0.136] at 0.11 |
+
+- Across the ICON→IFS switch, the expanding own-bias correction is worthless, because the bias changes sign.
+- This agrees with S005 and C005 and with §2's warning. The live record's +0.55 was a within-regime result.
+
+### 6.5 Partial information (26 days, net of M0)
+
+The perfect residual is worth +0.56. A signal with ρ = 0.3, 0.5 or 0.7 recovers +0.024, +0.094 or +0.241 with
+regression shrinkage, about 4 %, 17 % and 43 %. This repeats the live curve: weak signals are worth almost nothing.
+
 ## Results to abandon (running list)
 
+- *"M0/B0 own-bias tracking is worth about +0.5"* (live record, §3): it does not survive a regime change. On the strict panel across ICON→IFS it gives −0.02 [−0.15, +0.11] (§6.4). Kept only as the null model, not as a candidate.
 - *Frame B's transfer assumption (IFS ≈ +0.7 in December, carried over from the November A/B)*: rejected by the native ICON-EU December reruns, which give +0.31 (§3).
 - *Claim (f42a776): "the IFS switch's contribution to December's α\* is bounded by the wind part, +0.18 to +0.28; CF-REVISIONS double-counts."* Withdrawn 2026-12-23: it measured against the truth where the question is about the ICON counterfactual (§3, two frames).

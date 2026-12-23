@@ -159,6 +159,25 @@ native ICON and +4.5 with IFS, so the weather does not explain that day. The RL 
 −1.35 GW with native ICON and +1.39 GW with IFS. Neither input is right in level, because the boosters are trained on
 short-lead archive weather and served 2-day forecasts.
 
+**Errors against the TSO day-ahead figures** (GW, mean over the days; the question CF-DECOMP's two frames turn on):
+
+| arm | wind | load | solar | RL (trees) |
+|---|---|---|---|---|
+| Nov, ICON-first (7 days) | +1.37 | −0.51 | −0.14 | −1.75 |
+| Nov, IFS-only | −1.59 | −0.42 | +0.04 | +1.13 |
+| Dec, native ICON-EU (4 days) | **+2.69** | +1.49 | +0.14 | −1.35 |
+| Dec, IFS-only | **−0.06** | +1.56 | +0.22 | +1.39 |
+
+By day, the native-ICON wind error is +2.55, +2.79, +2.37 and +3.06 GW on 12-12, 12-14, 12-18 and 12-21. So in December
+ICON over-forecast the wind against the TSO figure by about 2.7 GW, about 0.7 GW of which is native ICON-EU being windier
+than the regular-grid ICON (validation above). IFS wind was about unbiased. The premise of frame B, that ICON
+over-forecast December wind by about 2 GW, holds for RL.
+
+The price response is smaller than November's, though. The blend level moves +0.31 for +2.74 GW (about 0.11 ct/kWh per
+GW), against +0.71 for +2.88 GW in November (0.25). In price terms the IFS share of December's alpha is therefore about
+0.3, which is close to CF-DECOMP's frame A. Against the truth, IFS is the better wind input in December. The mismatch
+sits in the boosters, which were trained on ICON-first short-lead history, not in IFS being a worse forecast.
+
 **What holds and what does not** (7 November days and 4 December days, all tentative):
 
 - The substitution's effect on residual load is robust: +2.9 GW in November, +2.7 GW in December.
@@ -171,6 +190,41 @@ short-lead archive weather and served 2-day forecasts.
 - So the trailing own-bias correction B0 does **not** work in December mainly by compensating the weather artefact.
   Its December gain is a regime level that this area's inputs do not explain.
 
+## 4c. 30-day check on the CF-PANEL strict panel (2026-12-23, live forecasts, not a backtest)
+
+Champion as issued, D = 11-23..12-22; the panel manifest gives the DE ICON share as 1.00 through 12-02, 0.75 on 12-03
+and 0 from 12-04. Errors are forecast minus TSO outturn, daily means in GW; alpha is the daily median blend error in
+ct/kWh. Intervals are an iid day bootstrap (the regimes are too short for 7-day blocks to mean much). Script:
+`lab/research/cf/revisions/panel_regimes.py`.
+
+| regime | n | wind | load | solar | RL | blend alpha | blend MAE |
+|---|---|---|---|---|---|---|---|
+| ICON 11-23..12-02 | 10 | +2.32 [+0.87, +4.23] | −0.63 [−1.16, −0.11] | −0.01 | −2.94 [−4.52, −1.67] | −1.08 [−2.23, +0.07] | 2.04 |
+| IFS 12-04..12-22 | 19 | −0.65 [−1.57, +0.30] | +0.34 [−0.40, +1.10] | +0.23 | +0.77 [−0.36, +1.97] | +1.36 [+0.91, +1.87] | 2.31 |
+| IFS 12-07..12-22 (without 12-03..12-06) | 16 | −0.90 [−1.97, +0.24] | +0.55 [−0.35, +1.38] | +0.18 | +1.27 [+0.06, +2.48] | +1.32 [+0.83, +1.81] | 2.18 |
+| IFS 12-07..12-13 (before the holiday weeks) | 7 | −1.34 [−2.52, −0.23] | −0.98 [−1.88, −0.23] | +0.23 | +0.12 [−0.80, +1.22] | +0.96 [+0.25, +1.77] | 2.13 |
+| IFS 12-14..12-22 | 9 | −0.56 [−2.11, +1.23] | +1.74 [+1.00, +2.38] | +0.13 | +2.17 [+0.27, +3.90] | +1.59 [+1.01, +2.17] | 2.22 |
+
+The ICON regime contains no outlier day, so its row is the same with and without 12-03..12-06 (12-03, with alpha
+−22, belongs to neither regime). IFS (without outliers) minus ICON: wind −3.22 [−5.35, −1.36], load +1.18 [+0.19, +2.15],
+RL +4.21 [+2.40, +6.23], alpha +2.39 [+1.19, +3.64].
+
+Reading:
+- The wind shift between regimes (−3.2 GW) matches the controlled substitution (−2.9 GW, §2) and the A/B arms (§4, §4b).
+  The four-day result is therefore confirmed on the component it was about.
+- The RL shift is larger (+4.2 GW) because load error also moves by +1.2 GW, almost all of it in the holiday weeks.
+  Load is not weather-model driven to first order, so about 1 GW of the RL shift is season, not IFS.
+- The live ICON regime was itself biased: RL −2.9 GW, from wind +2.3 GW. Under IFS the wind bias is −0.9 and in the
+  pre-holiday week RL is +0.1. In absolute terms the IFS regime is no worse for wind than the ICON regime it replaced.
+  That weakens the train/serve argument for (b): the "consistent" regime was not unbiased in this window either.
+- The alpha difference (+2.4 ct/kWh) cannot be attributed to the weather switch from this panel. The A/B work, which
+  holds everything else fixed, puts the IFS share at about 0.3–0.7. The remainder coincides with season, the holiday
+  load error and the price-mapping level found in §3 and §4b.
+- Within each regime, daily alpha correlates positively with daily RL error (0.53 ICON, 0.42 IFS, n = 10 and 16), the
+  expected sign. This is stronger than the 0.05 found on 14 days in §3; with these sample sizes neither is a firm figure.
+
+The deployable score in this area remains P; the RL-adjusted targets at sensitivity 0.25 and 0.11 were not used here.
+
 ## 5. Fix options at source, for the owner (effort and risk)
 
 None of the three has a demonstrated MAE gain (§4, §4b). The case for each is train/serve consistency of the
@@ -182,7 +236,7 @@ residual-load inputs, which removes a known +2.8 GW RL shift.
 | (b) retrain the RL boosters on IFS (train and serve on the same model) | the S3 rolling IFS series reaches back to 2024-01, so a 540-day IFS-only grid store can be built (`bootstrap_stores.py --parts weather-s3` with an IFS-only blend); run it as a new shadow or champion variant | about 1 day, plus backtest re-qualification; tier 2, because the champion is frozen | moderate: IFS's 3-hourly steps are weaker for solar; 120 m wind comes from 100 m by a power law; training is still short-lead history served with 2-day forecasts, as now | `ICON_IFS.md` arm C: IFS-trained boosters about as good as ICON-trained ones at this lead; removes the mismatch for as long as IFS is published |
 | (c) DWD opendata directly | GRIB2 on the icosahedral grid under the new `/weather/nwp/v1/m/<model>/p/<VAR>/` tree; eccodes; many per-step files each night | 3–5 days | high: paths already moved once; nightly bandwidth and time budget; a new host dependency | as (a), but independent of Open-Meteo |
 
-**Recommendation: (b) as a shadow.** It is the durable option and depends on nothing that has already broken.
+**Recommendation: (b) as a shadow.** Draft spec: `docs/research/cf/specs/CF-REVISIONS-001-draft.md`. It is the durable option and depends on nothing that has already broken.
 **The strongest argument against it:** the measured MAE effect of the mismatch is close to zero, so this is
 housekeeping with low priority for MAE. The December level error is mostly elsewhere.
 
