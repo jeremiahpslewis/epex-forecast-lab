@@ -75,6 +75,36 @@ Partial information (`decomp.partial_info`) on these days is dominated by the me
 with α* still "gains" +0.57, because the in-sample mean of α* is itself an oracle. On the panel the curve is computed on
 α* minus its walk-forward M0 prediction, the part that M0 does not already remove.
 
+**Splitting December's α\* into input errors and the remainder (2026-12-23; 14 live days, post hoc).**
+
+The champion's RL inputs are compared with the TSO day-ahead figures for D, which are an oracle: the forecast is scored
+against them, and they are not gate-known. The errors are mean GW per day; the price channel is converted at a fixed
+sensitivity rather than fitted on December.
+
+| | mean error, GW | price channel at 0.25 ct/kWh per GW | at 0.39 (trees' sensitivity) |
+|---|---|---|---|
+| load | +1.65 | +0.41 | +0.64 |
+| wind (forecast − TSO, enters RL with −) | −0.73 | +0.18 | +0.28 |
+| solar | +0.05 | −0.01 | −0.02 |
+| trees' RL in all | +2.32 | +0.58 | +0.91 |
+| **α\* (blend)** | | **+1.58** | **+1.58** |
+| remainder (price mapping, given the RL error) | | **+1.00** | **+0.67** |
+
+- The 0.25 ct/kWh per GW is the blend's response to a weather-driven RL shift in CF-REVISIONS' full-harness A/B
+  (`REVISIONS.md` §4). A LAD fit within December gives 0.17, which would leave a remainder of +1.18.
+- Across days, α\* is unrelated to the same-day RL error: the correlation is 0.05, and 0.02 with the load error.
+  So the RL channel explains at most part of December's mean offset, and none of its day-to-day variation.
+- **Accounting note.** The A/B's +0.71 ct/kWh is a shift *relative to ICON*, not an error *relative to the truth*. It
+  cannot be added to the load part: the whole RL error in December is +2.3 GW, which carries 0.6–0.9 ct/kWh at these
+  sensitivities. What the IFS switch contributes to α\* against the truth is bounded by the wind part, +0.18 to +0.28.
+  That holds unless ICON would have over-forecast December wind by about 2 GW, which nothing in hand shows.
+- The same A/B points to an existing mapping bias. Under ICON on 11-17..11-23, the trees' RL was −1.75 GW and the
+  blend's median bias +0.21. At 0.25 ct/kWh per GW that implies a mapping bias of about +0.65 already in November.
+- **Reading.** December's α\* is roughly a third RL inputs, chiefly the holiday load, and two thirds a level bias of
+  the price models given their inputs. December's M0/B0 gain mostly compensates that mapping offset plus the holiday
+  load, and the IFS artefact is a smaller part. All three are breaks rather than stable predictable structure, so
+  December is treated as its own regime in every panel result.
+
 **Weather regime.** All 14 live days fall in the IFS-only regime. The S3 bucket has had no ICON since 11-30, so the
 live weather has been IFS-only from about D = 12-10 (CF-REVISIONS, via the coordinator). The live-record numbers above
 are therefore conditional on that regime. `decomp.weather_regime` flags each day, and every panel result will be
