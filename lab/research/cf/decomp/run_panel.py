@@ -61,6 +61,21 @@ def report(P: pd.DataFrame, label: str = "", regime: pd.Series | None = None, me
                                "abs_alpha": D["a_star"].abs().groupby(s).mean(),
                                "oracle_alpha_gain": g.groupby(s).mean()})
     out["regimes"] = reg
+    # RL-adjusted alpha (price mapping given the TSO's RL for D; oracle target, diagnostic only)
+    rl_col = blend.split(".")[0] + ".rl_trees_GW"
+    if rl_col in P and "tso_rl_GW" in P and P[[rl_col, "tso_rl_GW"]].notna().any().all():
+        Q = C.rl_adjusted(P, blend, rl_col)
+        Dq = C.decompose(Q, members, blend)
+        r_q = S.walk_forward(Q, None, blend=blend, min_train=min_train)
+        ch = C.rl_channel_daily(P, rl_col)
+        out["rl_adj"] = {"n_days": len(Dq["a_star"]), "sens": C.RL_SENS,
+                         "alpha_mean": float(D["a_star"].mean()), "rl_channel_mean": float(ch.reindex(days).mean()),
+                         "alpha_adj_mean": float(Dq["a_star"].mean()), "alpha_adj_sd": float(Dq["a_star"].std()),
+                         "corr(alpha, rl_channel)": float(D["a_star"].corr(ch.reindex(days))),
+                         "acf_alpha_adj": C.acf(Dq["a_star"]),
+                         "oracle_alpha_adj_gain": float(_oracles(Dq).set_index("correction").loc["alpha_star", "gain"]),
+                         "M0_on_adj": r_q.summary}
+        out["alpha_adj_daily"] = Dq["a_star"]      # day-level series for scoring; keep in scratch
     if label:
         print(f"===== {label}: {out['n_days']} days")
         print(out["oracles"].round(3).to_string(index=False))
@@ -73,6 +88,12 @@ def report(P: pd.DataFrame, label: str = "", regime: pd.Series | None = None, me
         print("partial info net of M0 (MAE after M0 %.3f)\n" % mb, pin.round(3))
         for k, t in reg.items():
             print(k, "\n", t.round(3))
+        if "rl_adj" in out:
+            q = out["rl_adj"]
+            print("RL-adjusted (sens %.2f): alpha %.3f = RL channel %.3f + mapping %.3f (sd %.3f); corr(alpha, RL ch) %.2f;"
+                  " acf %s; M0 on adj: vs none %s" % (q["sens"], q["alpha_mean"], q["rl_channel_mean"], q["alpha_adj_mean"],
+                  q["alpha_adj_sd"], q["corr(alpha, rl_channel)"], {k: round(v, 2) for k, v in q["acf_alpha_adj"].items()},
+                  C.fmt(q["M0_on_adj"]["m0_vs_none"])))
     return out
 
 

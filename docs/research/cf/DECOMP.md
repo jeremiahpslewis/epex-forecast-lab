@@ -121,6 +121,26 @@ sensitivity rather than fitted on December.
   predictor, such as gas or EUA levels and trends, could target. Neither frame makes December's M0/B0 gain evidence
   of stable predictability.
 
+**RL-adjusted α (the price-mapping target).**
+
+`decomp.rl_adjusted(P)` replaces the blend by blend − 0.25 · (trees' RL − TSO day-ahead RL for D), QH by QH. The
+median error of that series is the price-mapping error given the TSO's RL. It is an oracle target, because the TSO
+figures for D are published after the gate, so gains scored against it are diagnostic, never deployable.
+
+On the 14 live days:
+
+| quantity | value |
+|---|---|
+| α\* | +1.58 |
+| RL channel | +0.58 |
+| mapping α_adj, mean | +1.04 |
+| mapping α_adj, sd | 1.11 (α\*'s own sd: 1.01) |
+| ACF of α_adj, lags 1/2/7 | +0.03 / −0.42 / +0.39 |
+| M0 against α_adj | +0.11 [−0.10, +0.32] (against α\*: +0.55) |
+
+Once the RL channel is removed, the remaining level error is noisier from day to day, and own-bias tracking captures
+much less of it.
+
 **Weather regime.** All 14 live days fall in the IFS-only regime. The S3 bucket has had no ICON since 11-30, so the
 live weather has been IFS-only from about D = 12-10 (CF-REVISIONS, via the coordinator). The live-record numbers above
 are therefore conditional on that regime. `decomp.weather_regime` flags each day, and every panel result will be

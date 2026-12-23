@@ -58,6 +58,39 @@ def _fetch_prices(start: date, end: date, path: str) -> pd.Series:
     return s.sort_index()
 
 
+def _fetch_tso(start: date, end: date, path: str) -> pd.DataFrame:
+    """TSO day-ahead load, wind (on+offshore), solar for DE [GW], energy-charts public_power_forecast; scratch cache.
+    These are the published figures for D, an ORACLE for D (published on the morning of D-1, after the gate)."""
+    import time
+    lo = pd.Timestamp(start.isoformat(), tz=BERLIN).tz_convert("UTC")
+    hi = pd.Timestamp((end + timedelta(days=1)).isoformat(), tz=BERLIN).tz_convert("UTC")
+    if os.path.exists(path):
+        T = pd.read_pickle(path)
+        if T.index.min() <= lo and T.index.max() >= hi - pd.Timedelta("15min"):
+            return T
+    cols = {}
+    for t in ("wind_onshore", "wind_offshore", "solar", "load"):
+        url = (f"https://api.energy-charts.info/public_power_forecast?country=de&production_type={t}"
+               f"&forecast_type=day-ahead&start={lo.strftime('%Y-%m-%dT%H:%MZ')}&end={hi.strftime('%Y-%m-%dT%H:%MZ')}")
+        for k in range(5):
+            try:
+                j = json.load(urllib.request.urlopen(url, timeout=90))
+                break
+            except Exception:
+                if k == 4:
+                    raise
+                time.sleep(35)
+        key = "forecast_values" if "forecast_values" in j else [x for x in j if x not in ("unix_seconds",)][0]
+        cols[t] = pd.Series(j[key], index=pd.to_datetime(j["unix_seconds"], unit="s", utc=True), dtype=float) / 1000
+        time.sleep(32)
+    T = pd.DataFrame(cols)
+    T = T.resample("15min").mean().interpolate(limit=3)
+    T["tso_rl_GW"] = T["load"] - T["wind_onshore"] - T["wind_offshore"] - T["solar"]
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    T.to_pickle(path)
+    return T
+
+
 def _read_day(d: date) -> pd.DataFrame | None:
     base = os.path.join(DATA, "forecasts", d.isoformat())
     f_all = os.path.join(base, f"forecast_{d}_all.csv")
@@ -70,6 +103,10 @@ def _read_day(d: date) -> pd.DataFrame | None:
             c = f"{s}_{m}"
             if c in a:
                 out[f"{s}.{m}"] = a[c].astype(float)
+    for c in ("champion_rl_trees_GW", "champion_rl_mixed_GW", "matched_rl_trees_GW", "matchedifs_rl_trees_GW"):
+        if c in a:
+            src, rest = c.split("_", 1)
+            out[f"{src}.{rest}"] = a[c].astype(float)
     if "upstream_blend" in a:
         out["upstream.blend"] = a["upstream_blend"].astype(float)
     f_team = os.path.join(base, f"team_forecast_{d}.csv")
@@ -80,18 +117,22 @@ def _read_day(d: date) -> pd.DataFrame | None:
     return out
 
 
-def load(start: date = MIDNIGHT_FIRST_D, end: date | None = None, prices_path: str | None = None) -> pd.DataFrame:
+def load(start: date = MIDNIGHT_FIRST_D, end: date | None = None, prices_path: str | None = None,
+         tso: bool = True) -> pd.DataFrame:
     """Live record for delivery days start..end whose prices are complete. naive = DE price at same local QH, D-7."""
     prices_path = prices_path or os.path.join(SCRATCH, "act", "de_prices.json")
     days = sorted(date.fromisoformat(x) for x in os.listdir(os.path.join(DATA, "forecasts")))
     days = [d for d in days if d >= start and (end is None or d <= end)]
     px = _fetch_prices(min(days) - timedelta(days=7), max(days), prices_path)
+    T = _fetch_tso(min(days), max(days), os.path.join(SCRATCH, "act", "tso_da.pkl")) if tso else None
     rows = []
     for d in days:
         f = _read_day(d)
         if f is None:
             continue
         f["actual"] = px.reindex(f["time_utc"]).values
+        if T is not None:
+            f["tso_rl_GW"] = T["tso_rl_GW"].reindex(f["time_utc"]).values
         if not np.isfinite(f["actual"]).all():
             continue
         loc = f["time_utc"].dt.tz_convert(BERLIN)

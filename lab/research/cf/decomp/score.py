@@ -21,6 +21,10 @@ Walk-forward protocol (protocol v1, docs/research/cf/DECOMP.md "Protocol"):
     fragile.
 Scores: mean over scored days of the daily blend MAE, gains with a 90 % circular 7-day block bootstrap.
 
+Diagnostic target: walk_forward(decomp.rl_adjusted(P), X) scores X against the price-mapping error given the TSO's RL
+for D (the RL-adjusted alpha). That target uses post-gate information and its gains are NOT deployable; report them
+as "vs RL-adjusted target" next to the deployable score on P itself.
+
 Nothing here writes to disk. Callers keep per-QH output in scratch.
 """
 from __future__ import annotations
