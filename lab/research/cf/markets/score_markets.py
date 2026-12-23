@@ -52,11 +52,12 @@ def main():
     else:
         P = pd.read_parquet(a.panel)
     X = features_for(P, a.blend)          # features always from the issued (gate-available) forecast
-    T = C.rl_adjusted(P, blend=a.blend) if a.rl_adjusted else P
+    import run_panel as RP
+    tgt = RP.rl_offset(P, blend=a.blend) if a.rl_adjusted else None   # vs RL-adjusted target (diagnostic, post-gate TSO figures)
     rows = {}
     for name, cols in CANDS.items():
         for tag, XX in (("lag0", X[cols]), ("lag+1d", S.fragile(X[cols]))):
-            r = S.walk_forward(T, XX, blend=a.blend, min_train=a.min_train, window=a.window)
+            r = S.walk_forward(P, XX, blend=a.blend, target=tgt, min_train=a.min_train, window=a.window)
             s = r.summary
             rows[(name, tag)] = dict(n=s["n_days"], mae_none=s["mae_none"], mae_m0=s["mae_m0"], mae_cand=s["mae_cand"],
                                      vs_none=C.fmt(s["gain_vs_none"]), vs_m0=C.fmt(s["gain_vs_m0"]),
