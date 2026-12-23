@@ -212,3 +212,19 @@ def partial_info_net(D: dict, base: pd.Series, rhos=(0.0, 0.2, 0.3, 0.4, 0.5, 0.
         j = int(np.argmax(g_best))
         out.append((rho, rho ** 2, float(np.mean(g_reg)), float(g_best[j]), float(lam_grid[j])))
     return pd.DataFrame(out, columns=["rho", "R2", "gain_reg", "gain_best", "lam_best"]).set_index("rho"), m_base
+
+
+# ---------------------------------------------------------------------------------------------------- regimes
+# Weather regime of the LIVE record (CF-REVISIONS, relayed by the coordinator 2026-12-23): the S3 bucket has had no
+# ICON since 2026-11-30, so the live weather has been IFS-only from about D = 2026-12-10. Backtest panel days take the
+# regime of the inputs CF-PANEL rebuilt them with; pass that explicitly when it differs.
+IFS_ONLY_FROM = __import__("datetime").date(2026, 12, 10)
+
+
+def weather_regime(days, ifs_only_from=IFS_ONLY_FROM, source: str = "live") -> pd.Series:
+    """'icon+ifs' or 'ifs_only' per delivery day. For backtest panels set source='panel' and give the boundary the
+    panel's inputs imply (None = all icon+ifs)."""
+    days = pd.Index(days)
+    if ifs_only_from is None:
+        return pd.Series("icon+ifs", index=days)
+    return pd.Series(np.where(days >= ifs_only_from, "ifs_only", "icon+ifs"), index=days)
