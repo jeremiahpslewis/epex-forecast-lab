@@ -57,7 +57,7 @@ result goes into each manifest (`weather_model_mix_DE`) and `load_manifest()` (`
 
 | D | strict | live_like |
 |---|---|---|
-| 09-25 .. 12-02 | ICON-D2 0.25, ICON-EU 0.75 | ICON-D2 0.71–0.88, rest ICON-EU |
+| 09-25 .. 12-02 | ICON-D2 0.24–0.25, rest ICON-EU | ICON-D2 0.71–0.88, rest ICON-EU |
 | 12-03 | ICON-EU 0.75, IFS 0.25 | ICON-EU 1.0 (run 11-30 12Z) |
 | 12-04 | IFS 1.0 | ICON-EU 1.0 (run 11-30 12Z, 3–4 days old) |
 | 12-05 .. 12-22 | IFS 1.0 | IFS 1.0 |
