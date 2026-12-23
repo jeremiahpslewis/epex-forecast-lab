@@ -74,7 +74,7 @@ and that nothing is large. The panel decides. The wf_lad.py cross-check on the s
 
 ### Against the RL-adjusted target (diagnostic, not deployable)
 
-The run is `score_markets.py live --min-train 5 --rl-adjusted`. The target is `decomp.rl_adjusted(P)`, the blend
+The run is `score_markets.py live --min-train 5 --rl-adjusted`. The target is `walk_forward(P, X, target=run_panel.rl_offset(P))`, which is identical to `decomp.rl_adjusted(P)`, the blend
 minus 0.25·(trees RL − TSO RL for D). TSO RL for D is published after the gate, so the target is diagnostic only. The
 features are unchanged and come from the issued forecast. With RL removed, M0 against no correction is +0.03
 [−0.17, +0.24], so the own-bias gain is mostly the RL channel. The one feature with a positive point estimate over M0
