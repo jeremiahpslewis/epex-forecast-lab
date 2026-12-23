@@ -108,6 +108,14 @@ known to help in the backtest.
 whatever it explains, except at turning points such as the November→December fall in gas. A blend gain over B0 is
 then confined to a handful of days and will not be significant on 120 days.
 
+**A check against CF-DECOMP's RL-adjusted bias (DECOMP.md §3, added before the panel was seen).** With residual load
+priced at the TSO figure, the price models' level bias is about +0.65 ct/kWh in November and +1.0 in December.
+H-FUEL-1 predicts the opposite direction. `co2ratio_gap` went from −31 (Nov) to −23 (Dec), so the mechanism would
+lower the trees' overpricing by about 0.2–0.4 ct/kWh in December. In month means this is a second sign against
+H-FUEL-1. A plain "falling gas, lagging models" story fits the rise better: gas fell from 88 to 73. But that story is
+about the speed at which the members adapt (`dgas7`, `dgas28`), not about the training-window level. The panel will
+score both against raw alpha and against alpha net of the RL channel.
+
 ## Tests planned on the backtest panel
 
 1. Ceiling: in-sample LAD of alpha_d on the oracle gas surprise. If the oracle adds < 0.03 over a constant on the
@@ -116,7 +124,7 @@ then confined to a handful of days and will not be significant on 120 days.
    `dgas540`, against (a) no correction and (b) a trailing-median bias correction alone. Gain with 7-day block CI.
 3. Falsification of the trees mechanism: the trees' own alpha should load on `co2ratio_gap` more than Timestral's.
    If it does not, the mechanism is wrong even if the blend regression shows a gain.
-4. For every test, also report ρ against alpha net of M0, alongside the slope.
+4. Targets: raw alpha_d and alpha_d net of the RL channel (CF-DECOMP's target). For every test, also report ρ against alpha net of M0, alongside the slope.
 5. Regimes (16–21 local, high/low residual load) and the one-day-later timestamp shift.
 
 ## Abandoned
