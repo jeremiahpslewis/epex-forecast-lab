@@ -117,53 +117,102 @@ The shift is largest on windy days. The blend moves about 0.25 ct/kWh per GW of 
 through the residual-load boosters' grid weather. The price models' zone weather contributes little, which fits the zone
 inputs: 80 m wind means differ by less than 1 km/h in DE, BE and DK1.
 
-**Size relative to December.** The live blend alpha averaged +1.58 on 12-10 to 12-24, so the IFS artefact plausibly
-accounts for roughly 40–50 % of it. The holiday load error (+1.65 GW of RL on average, at about 0.25 ct/kWh per GW about
-+0.4) is a second, separate input-side part, which leaves about +0.4–0.5 unexplained. As a crude, post hoc illustration
-that assumes the November shift transfers, subtracting a constant 0.71 from the live blend lowers its 14-day MAE from 2.07 to 1.67.
-It follows that the trailing own-bias correction B0 works in December largely because it compensates this artefact,
-which fits its being flat in Sep–Nov.
+**Size relative to December (superseded by §4b).** On November days alone, the artefact looked like 40–50 % of
+December's +1.58 blend alpha. The December reruns below put it at about 20 %.
 
-## 5. What a fix at source would need (feasibility only; `lab/inputs` unchanged)
+## 4b. December reruns: native ICON-EU vs IFS-only (2026-12-23)
 
-- **Open-Meteo HTTP API**: could not be checked on 12-23, because the quota was spent (HTTP 429, remaining 0). To be checked after
-  01:30 UTC, outside CF-PANEL's window.
-- **opendata.dwd.de** is reachable. DWD has reorganised its tree: `/weather/nwp/icon-d2/grib/` answers 404, and the models
-  are under `/weather/nwp/v1/m/<model>/p/<VAR>/` (aicon, icon, icon-d2, icon-d2-ruc, icon-eu and the eps variants). This
-  is the likely reason the regular-grid Open-Meteo datasets stopped.
-- **Native-grid ICON on S3 is current.** `dwd_icon_d2_native`, `dwd_icon_eu_native` and their `*_model_level` sets
-  have `data_run` from 2026-10-03. The model-level sets carry u/v wind at 80, 120 and 180 m, the app's heights. The plain native sets carry
-  direct and diffuse radiation, temperature_2m, pressure_msl and relative_humidity_2m. ICON-D2 runs have 49 hourly steps and cannot cover all of D at the midnight gate,
-  so the source for D would be ICON-EU (long runs at 00/06/12/18Z; the 3/9/15/21Z runs have 31 steps). Using it needs a
-  nearest-cell map onto the icosahedral grid (`static/coordinates.om`) and a 1-D [cell, time] reader in `s3_weather.py`,
-  checked against the regular-grid ICON on the 10-03 to 11-30 overlap.
-- **Retraining the boosters on IFS**: S3 holds IFS runs from 2026-08-28 (about 4 months). `ICON_IFS.md` found IFS-trained
-  boosters about as good as ICON-trained ones at this lead. The 540-day window cannot be IFS throughout, though.
+**Reader.** The native ICON-EU reader `native_s3.py` is research-only; `lab/inputs` is unchanged. It assigns each point
+its nearest native cell: up to 5.4 km on the grid and 4 km in the zones. It takes model-level u/v wind at 80 and 120 m,
+and radiation, t2, pmsl and rh from `dwd_icon_eu_native`. Everything else, including run choice by `created_at`, is
+`s3_weather.py`'s.
+
+**Validation against regular-grid ICON** at k = 2 on 11-10 to 11-30 (21 days, 480 hours; the full 10-03 to 11-30 range
+was not read, because of the cost):
+
+| variable | bias, native − regular | MAE | correlation |
+|---|---|---|---|
+| grid 120 m wind | +0.38 km/h | 1.67 | 0.975 |
+| shortwave | −0.25 W/m² | | 0.986 |
+| t2 | +0.02 K | | 0.994 |
+
+Through the same RL boosters, native minus regular ICON gives wind +0.67 GW [+0.57, +0.77] and RL −0.64 GW
+[−0.72, −0.54]. For comparison, IFS minus regular ICON gives RL +2.81. So native ICON-EU closes about 80 % of the IFS gap.
+
+**Reruns.** The champion ran at the midnight gate on D = 12-12, 12-14, 12-18 and 12-21. All stores came from native
+ICON-EU in one arm and from IFS only in the other. The store history was the same in both arms, as it was live (S3
+rolling, IFS-filled after 12-02). 12-14 and 12-21 are the coordinator's pair (calm and windy); 12-12 and 12-18 were added
+as windy days, because the November effect came from windy days.
+
+IFS-only minus native ICON-EU:
+
+| day | RL shift (GW) | blend level (ct/kWh) | blend MAE native → IFS | blend median bias native → IFS |
+|---|---|---|---|---|
+| 12-12 | +3.06 | +0.43 | 1.39 → 1.74 | +0.82 → +1.69 |
+| 12-14 | +0.79 | −0.56 | 3.07 → 2.50 | +2.63 → +2.04 |
+| 12-18 | +6.03 | +1.39 | 1.55 → 0.91 | −1.08 → +0.87 |
+| 12-21 | +1.08 | −0.01 | 3.70 → 3.69 | +2.94 → +2.59 |
+| mean | **+2.74** | **+0.31** | 2.43 → 2.21 | +1.33 → +1.80 |
+
+Level shifts by member, 4-day means: trees +0.50, Timestral +0.13, market +0.31. On 12-21 the trees' bias is +6.0 with
+native ICON and +4.5 with IFS, so the weather does not explain that day. The RL bias against the TSO figures averages
+−1.35 GW with native ICON and +1.39 GW with IFS. Neither input is right in level, because the boosters are trained on
+short-lead archive weather and served 2-day forecasts.
+
+**What holds and what does not** (7 November days and 4 December days, all tentative):
+
+- The substitution's effect on residual load is robust: +2.9 GW in November, +2.7 GW in December.
+- Its effect on the price level is modest and variable: blend +0.71 in November, +0.31 in December.
+- Its effect on MAE is not established: November +0.12 [−0.38, +0.64]; December −0.22 over 4 days, which favours IFS.
+- December's blend bias stays at about +1.3 with ICON inputs. The weather artefact therefore accounts for roughly 0.3
+  of the live +1.58 (about 20 %), not the 40–50 % the November days suggested.
+- The rest of the December offset sits in the price mapping (trees and Timestral) and in the holiday load error. That
+  agrees with §3 and with DAILY's 12-21 split.
+- So the trailing own-bias correction B0 does **not** work in December mainly by compensating the weather artefact.
+  Its December gain is a regime level that this area's inputs do not explain.
+
+## 5. Fix options at source, for the owner (effort and risk)
+
+None of the three has a demonstrated MAE gain (§4, §4b). The case for each is train/serve consistency of the
+residual-load inputs, which removes a known +2.8 GW RL shift.
+
+| option | what | effort | risks | expected effect |
+|---|---|---|---|---|
+| (a) serve native ICON-EU from S3 | port `native_s3.py`'s nearest-cell map into `s3_weather.py` for rolling and vintage reads (`dwd_icon_eu_native_model_level` for wind, `dwd_icon_eu_native` for the rest); optionally backfill `grid_prev_hist`'s IFS-labelled December rows with native vintages (available from 10-03) | about 1–1.5 days, plus a dry run | low to moderate: native ICON-EU is about 0.6 GW windier in RL terms than the ICON-D2-first history; its rolling series starts 2026-10-05, so the 540-day history stays regular-grid; Open-Meteo has changed its dataset layout once already | RL back to the training regime; blend level −0.3 to −0.7; MAE effect uncertain |
+| (b) retrain the RL boosters on IFS (train and serve on the same model) | the S3 rolling IFS series reaches back to 2024-01, so a 540-day IFS-only grid store can be built (`bootstrap_stores.py --parts weather-s3` with an IFS-only blend); run it as a new shadow or champion variant | about 1 day, plus backtest re-qualification; tier 2, because the champion is frozen | moderate: IFS's 3-hourly steps are weaker for solar; 120 m wind comes from 100 m by a power law; training is still short-lead history served with 2-day forecasts, as now | `ICON_IFS.md` arm C: IFS-trained boosters about as good as ICON-trained ones at this lead; removes the mismatch for as long as IFS is published |
+| (c) DWD opendata directly | GRIB2 on the icosahedral grid under the new `/weather/nwp/v1/m/<model>/p/<VAR>/` tree; eccodes; many per-step files each night | 3–5 days | high: paths already moved once; nightly bandwidth and time budget; a new host dependency | as (a), but independent of Open-Meteo |
+
+**Recommendation: (b) as a shadow.** It is the durable option and depends on nothing that has already broken.
+**The strongest argument against it:** the measured MAE effect of the mismatch is close to zero, so this is
+housekeeping with low priority for MAE. The December level error is mostly elsewhere.
+
+The Open-Meteo HTTP API could not be checked on 12-23, because the quota was spent (429). A single check is scheduled
+after 01:30 UTC, outside CF-PANEL's window. opendata.dwd.de is reachable; `/weather/nwp/icon-d2/grib/` returns 404, and
+the models now sit under `/weather/nwp/v1/m/`.
 
 ## 6. Status, reported separately
 
 - **Mathematical verification:**
-  - The A/B is clean: same code, training and days, with only the forecast-window weather source changed.
-  - The live aggregates are recomputed from the issued files.
-  - Not yet run: CF-DECOMP's scoring code.
+  - The A/B designs are clean: same code, training and days, with only the forecast-window weather source changed.
+  - The native reader is validated against regular-grid ICON over 21 days.
+  - Not yet run: CF-DECOMP's scoring code. No predictor from this area reached the point of being scored.
 - **Correspondence with the intended model:**
-  - The A/B is close to live but not identical. Live also has IFS in the store's last few days before the gate, and its winds and season differ.
-  - The earlier booster-only reconstruction (§2) used 15 months of training and is superseded by §4 for the price effect.
+  - Close for the reruns: the frozen champion's harness at the midnight gate.
+  - The December store history after 12-02 is S3 rolling, which is IFS-filled, as it was live.
 - **Economic significance:**
-  - A blend level shift of +0.7 ct/kWh in November.
-  - For comparison, about 0.054 for the best blending lever and about 0.75 for the whole-day level oracle.
-- **Publication relevance:** low. That a model is biased when fed a different NWP model than it was trained on is
-  known. The value is operational: it identifies and sizes an input artefact that can be fixed at source.
+  - RL shift +2.7 to +2.9 GW.
+  - Blend level shift +0.3 to +0.7 ct/kWh.
+  - MAE effect indistinguishable from zero in 11 days.
+  - For comparison, the whole-day level oracle is about 0.75, and B0 gives +0.44 on the live days.
+- **Publication relevance:** low. The finding is operational: a silent change of weather source, sized and shown to be a
+  minor part of the common level error.
 
-## 7. Next steps proposed
-
-1. Owner decision (tier 2): how to restore a consistent weather source (§5).
-2. If wanted: rerun 1–2 December days with native ICON-EU through a scratch reader, to size the artefact in December
-   directly.
-3. Weather revisions and ensemble spread: deprioritised, as agreed with the coordinator. Revisit them on CF-PANEL's
-   live-like panel only if CF-DECOMP's staleness report shows alpha moving with weather.
-
-## Abandoned or not pursued
+## 7. Results to abandon or not pursue
 
 - "Members' RL forecast vs the TSO figures for D" as a predictor: not gate-available (§1).
-- Lagged RL error of D-1 as a predictor of alpha: no relation on the live days (§3); not pursued further.
+- The lagged RL error of D-1 as a predictor of alpha: no relation on the live days (§3).
+- "The IFS artefact explains 40–50 % of the December offset" (commit 14a20d1, §4): superseded by §4b. Read it as about
+  20 %, with no demonstrated MAE effect.
+- Weather revisions and ensemble spread as predictors of alpha: deprioritised. The same-day oracle RL error has about
+  zero cross-day relation to alpha (§3), and the weather source itself moves the blend level by only +0.3 to +0.7.
+  Revisit them on CF-PANEL's live-like panel only if CF-DECOMP's staleness report shows alpha moving with weather.
