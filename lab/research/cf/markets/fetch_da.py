@@ -10,7 +10,8 @@ from datetime import date
 import pandas as pd
 
 SP = os.environ.get("CF_SP", "/tmp/claude-0/s/820544288991/scratchpad/cf")
-ZONES = ["DE-LU", "AT", "BE", "CH", "CZ", "DK1", "DK2", "FR", "HU", "IT-North", "NL", "NO2", "PL", "SE4", "SI"]
+FREQ = os.environ.get("CF_FREQ", "Y")
+ZONES = ["DE-LU", "AT", "BE", "CH", "CZ", "DK1", "DK2", "FR", "NL", "NO2", "PL", "SE4"]
 
 
 def get(url, tries=4):
@@ -26,7 +27,7 @@ def get(url, tries=4):
 
 
 def quarters(start, end):
-    q = pd.period_range(start, end, freq="Q")
+    q = pd.period_range(start, end, freq=FREQ)
     return [(p.start_time.date(), p.end_time.date()) for p in q]
 
 
