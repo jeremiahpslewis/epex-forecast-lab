@@ -228,3 +228,23 @@ def weather_regime(days, ifs_only_from=IFS_ONLY_FROM, source: str = "live") -> p
     if ifs_only_from is None:
         return pd.Series("icon+ifs", index=days)
     return pd.Series(np.where(days >= ifs_only_from, "ifs_only", "icon+ifs"), index=days)
+
+
+# ---------------------------------------------------------------------------------------------------- RL-adjusted target
+RL_SENS = 0.25          # ct/kWh per GW: the blend's response to a weather-driven RL shift (REVISIONS.md section 4 A/B)
+
+
+def rl_adjusted(P: pd.DataFrame, blend: str = BLEND, rl_col: str = "champion.rl_trees_GW",
+                tso_col: str = "tso_rl_GW", sens: float = RL_SENS) -> pd.DataFrame:
+    """Copy of P whose `blend` column is replaced by blend - sens * (rl_forecast - tso_rl) per QH: the forecast the price
+    models would have made, to first order, with the TSO's published RL for D. Its errors are the price-mapping error
+    given correct RL ("RL-adjusted alpha" = median over QH). DIAGNOSTIC TARGET ONLY: tso_rl for D is published after the
+    gate, so a correction scored on this is not a deployable gain; deployable gains are always scored on the blend."""
+    Q = P.copy()
+    Q[blend] = P[blend] - sens * (P[rl_col] - P[tso_col])
+    return Q
+
+
+def rl_channel_daily(P: pd.DataFrame, rl_col: str = "champion.rl_trees_GW", tso_col: str = "tso_rl_GW",
+                     sens: float = RL_SENS) -> pd.Series:
+    return (sens * (P[rl_col] - P[tso_col])).groupby(level=0).mean()
