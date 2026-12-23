@@ -179,3 +179,52 @@ def partial_info(D: dict, rhos=(0.0, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0
 def acf(x: pd.Series, lags=(1, 2, 3, 7)) -> dict:
     x = x.sort_index()
     return {k: float(x.autocorr(k)) for k in lags if len(x) > k + 2}
+
+
+def partial_info_net(D: dict, base: pd.Series, rhos=(0.0, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0), n_draw=200,
+                     seed=1, target="a_star"):
+    """As partial_info, but for the part of alpha* that a walk-forward baseline `base` (day-indexed, e.g. the M0
+    prediction from score.walk_forward(...).daily.m0_mean) does not remove: r = alpha* - base. The signal
+    s = sd(r) * (rho * z_r + sqrt(1-rho^2) * u), no in-sample mean is used; corrections are base + lam * s.
+    lam 'reg' = rho^2 * sd(r)/sd(s) * ... reduces to rho^2 for the standardised construction; 'best' is the
+    in-sample optimum (optimistic). Gains are measured against the base correction alone."""
+    a = D[target]
+    days = a.index[a.index.isin(base.index)]
+    eb = D["eb"].loc[days]
+    idx_days = eb.index.get_level_values(0)
+    r = (a.loc[days] - base.loc[days])
+    sd = float(np.sqrt((r ** 2).mean()))          # around zero, not around the in-sample mean
+    z = r / sd
+    rng = np.random.default_rng(seed)
+    b = base.loc[days]
+    m_base = daily_mae(eb - b.reindex(idx_days).values).mean()
+    lam_grid = np.linspace(0, 1.3, 27)
+    out = []
+    for rho in rhos:
+        g_reg, g_best = [], np.zeros(len(lam_grid))
+        for _ in range(n_draw):
+            u = rng.standard_normal(len(r))
+            s = pd.Series(sd * (rho * z.values + np.sqrt(max(0, 1 - rho ** 2)) * u), index=days)
+            g_reg.append(m_base - daily_mae(eb - (b + rho ** 2 * s).reindex(idx_days).values).mean())
+            for j, lam in enumerate(lam_grid):
+                g_best[j] += m_base - daily_mae(eb - (b + lam * s).reindex(idx_days).values).mean()
+        g_best /= n_draw
+        j = int(np.argmax(g_best))
+        out.append((rho, rho ** 2, float(np.mean(g_reg)), float(g_best[j]), float(lam_grid[j])))
+    return pd.DataFrame(out, columns=["rho", "R2", "gain_reg", "gain_best", "lam_best"]).set_index("rho"), m_base
+
+
+# ---------------------------------------------------------------------------------------------------- regimes
+# Weather regime of the LIVE record (CF-REVISIONS, relayed by the coordinator 2026-12-23): the S3 bucket has had no
+# ICON since 2026-11-30, so the live weather has been IFS-only from about D = 2026-12-10. Backtest panel days take the
+# regime of the inputs CF-PANEL rebuilt them with; pass that explicitly when it differs.
+IFS_ONLY_FROM = __import__("datetime").date(2026, 12, 10)
+
+
+def weather_regime(days, ifs_only_from=IFS_ONLY_FROM, source: str = "live") -> pd.Series:
+    """'icon+ifs' or 'ifs_only' per delivery day. For backtest panels set source='panel' and give the boundary the
+    panel's inputs imply (None = all icon+ifs)."""
+    days = pd.Index(days)
+    if ifs_only_from is None:
+        return pd.Series("icon+ifs", index=days)
+    return pd.Series(np.where(days >= ifs_only_from, "ifs_only", "icon+ifs"), index=days)

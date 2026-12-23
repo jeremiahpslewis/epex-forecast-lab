@@ -75,6 +75,11 @@ Partial information (`decomp.partial_info`) on these days is dominated by the me
 with α* still "gains" +0.57, because the in-sample mean of α* is itself an oracle. On the panel the curve is computed on
 α* minus its walk-forward M0 prediction, the part that M0 does not already remove.
 
+**Weather regime.** All 14 live days fall in the IFS-only regime. The S3 bucket has had no ICON since 11-30, so the
+live weather has been IFS-only from about D = 12-10 (CF-REVISIONS, via the coordinator). The live-record numbers above
+are therefore conditional on that regime. `decomp.weather_regime` flags each day, and every panel result will be
+split by the flag where both regimes occur.
+
 ## 4. Protocol v1 (`lab/research/cf/decomp/score.py`)
 
 - **Candidate.** A day-level feature table X, indexed by delivery day D. Each column is gate-available for D, and its
@@ -94,7 +99,9 @@ with α* still "gains" +0.57, because the in-sample mean of α* is itself an ora
 - **Score.**
   - The headline is the mean over scored days of the daily blend MAE.
   - Gains are reported against no correction and against M0, each with a 90 % circular 7-day block bootstrap.
-  - **The increment over M0 is the value of the features.**
+  - **The increment over M0 is the value of the features.** M0 is the null the brief calls B0 (confirmed by the
+    coordinator, 2026-12-23). For reference, the rolling 7-day median form of B0 is also computed (`own_error_features`,
+    `alpha_med7`).
 - **Fragility.** `fragile(X)` uses x_{D−1} for D, as if every feature were published a day later. A gain that
   disappears is reported as fragile.
 
