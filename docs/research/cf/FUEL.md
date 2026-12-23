@@ -50,6 +50,25 @@ fuel predictor must therefore work through the **persistent** component (trainin
 `co2ratio_gap` / `dgas540`), and must be tested as marginal to a gate-available trailing bias correction, not to zero.
 Fifteen days of one regime cannot separate those two.
 
+## Live days, walk-forward with CF-DECOMP's scorer (preliminary, 9 scored days)
+
+`lab/research/cf/decomp/score.py`: walk_forward with form='level', expanding window, min_train=5 (lowered from 28 so
+that the live days can be scored at all), and known_lag=1, on champion.blend for 12-10..12-24. Gains are given as
+MAE(none) − MAE(candidate), so positive means better. Intervals are 90 % 7-day block bootstrap intervals.
+
+| candidate | gain vs none | gain vs M0 |
+|---|---|---|
+| M0 (intercept only, the blend's own trailing bias) | +0.507 [+0.293, +0.722] | – |
+| + `co2ratio_gap` | +0.400 [+0.271, +0.529] | −0.107 [−0.225, +0.002] |
+| + `dgas7` | +0.487 [+0.223, +0.751] | −0.021 [−0.134, +0.094] |
+
+Correlation with the remainder, alpha_d minus the M0 correction of the same day (Spearman / Pearson, 9 days):
+`co2ratio_gap` +0.28 / +0.13 (H-FUEL-1 predicts a negative sign), `dgas7` +0.43 / +0.24, `deua7` +0.14 / +0.08.
+CF-DECOMP's calibration says that at ρ = 0.3 a signal is worth about +0.01 and at ρ = 0.5 about +0.04.
+
+On these 9 days the fuel features only add noise to M0. My stand-in scorer agreed with this one on M0 (0.49 on 8
+days) and has been removed in favour of it.
+
 ## Pre-stated hypothesis H-FUEL-1 (written 2026-12-23, before any panel day was seen)
 
 **Mechanism.** The trees (`pricepredictor.py`) average an absolute model and a model of price/gas, and neither sees
@@ -93,11 +112,12 @@ then confined to a handful of days and will not be significant on 120 days.
 
 1. Ceiling: in-sample LAD of alpha_d on the oracle gas surprise. If the oracle adds < 0.03 over a constant on the
    panel, close the short-run gas line.
-2. Main test: walk-forward LAD (`score.py`, fit on d ≤ D-2, 365-day window) of alpha_d on `co2ratio_gap` and on
+2. Main test: walk-forward LAD (`lab/research/cf/decomp/score.py`, known_lag=1, expanding) of alpha_d on `co2ratio_gap` and on
    `dgas540`, against (a) no correction and (b) a trailing-median bias correction alone. Gain with 7-day block CI.
 3. Falsification of the trees mechanism: the trees' own alpha should load on `co2ratio_gap` more than Timestral's.
    If it does not, the mechanism is wrong even if the blend regression shows a gain.
-4. Regimes (16–21 local, high/low residual load) and the one-day-later timestamp shift.
+4. For every test, also report ρ against alpha net of M0, alongside the slope.
+5. Regimes (16–21 local, high/low residual load) and the one-day-later timestamp shift.
 
 ## Abandoned
 - EUA through the market route's frozen carbon (bounded at ~0.08 ct/kWh by the 7-day re-levelling).
