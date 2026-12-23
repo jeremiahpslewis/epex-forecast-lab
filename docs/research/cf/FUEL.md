@@ -121,6 +121,24 @@ the switch to IFS weather, the fall in gas and the start of December, and 30 day
 (CF-REVISIONS puts the IFS artefact at only about +0.3 of the December level, so the dummy is a proxy for the step,
 not an explanation of it.)
 
+**Slow-baseline rule (DECOMP.md §4, scorer fix 0d9d1d7; `run_compare.py`, min_train 10).** Nested gain = MAE(B)
+− MAE(X + B) on the same days. The regime baseline (1 − ICON share) is used without 12-03..06, as the rule asks.
+
+| feature | nested over `t`, all 20 d | nested over `t`, 16 d | **nested over regime, 16 d** | regime, 16 d, RL-adj 0.11 |
+|---|---|---|---|---|
+| `co2ratio_gap` | +0.063 [+0.017, +0.112] | +0.048 [+0.009, +0.089] | **−0.028 [−0.037, −0.020]** | −0.036 [−0.050, −0.022] |
+| `dgas540` | +0.058 [+0.011, +0.110] | +0.036 [−0.006, +0.077] | **−0.029 [−0.044, −0.015]** | −0.032 [−0.050, −0.015] |
+| `dgas7` | +0.005 [−0.011, +0.022] | +0.008 [+0.003, +0.013] | **+0.005 [−0.001, +0.011]** | +0.003 [−0.002, +0.007] |
+| `dgas28` | +0.046 [−0.005, +0.098] | +0.025 [−0.014, +0.063] | **−0.030 [−0.052, −0.009]** | −0.027 [−0.036, −0.018] |
+| `deua7` | −0.049 [−0.094, −0.010] | −0.019 [−0.059, +0.017] | **+0.001 [−0.000, +0.001]** | +0.010 [−0.007, +0.027] |
+| `dsrmc7` | +0.003 [−0.010, +0.016] | +0.008 [+0.004, +0.012] | **+0.006 [+0.001, +0.012]** | +0.002 [−0.003, +0.006] |
+
+Over the regime baseline the slow fuel variables (`co2ratio_gap`, `dgas540`, `dgas28`) make the forecast worse by
+about 0.03. The fast ones (`dgas7`, `dsrmc7`, `deua7`) add between 0 and +0.01, below the +0.01 that CF-DECOMP's
+curve gives for ρ = 0.3, so they are economically nil. The positive values nested over `t` come from a linear trend
+fitting a step badly: the slow fuel variables bend with the step, and the regime dummy does that job better. On
+this window nothing in fuel survives the rule.
+
 **Pre-stated before the 08-25..11-22 span is seen.** That span is all ICON. `co2ratio_gap` goes from −18 to −31 and
 gas rises from 67 to 92, so the fuel variable moves without the weather switch. H-FUEL-1 survives only if, there,
 (i) b_trees < 0 with its 90 % CI below 0, (ii) b_trees − b_timestral < 0, and (iii) `co2ratio_gap` beats M0 in the
