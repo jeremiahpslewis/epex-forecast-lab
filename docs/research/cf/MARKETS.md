@@ -83,7 +83,9 @@ is `move` at +0.065 [−0.003, +0.133] on 9 days, and it turns −0.04 under the
 at lag 0. A sign that flips with the timestamp marks noise. The level, its change, the spreads, the Nordic level and
 the own-error lags are all ≤ 0 against M0.
 
-## Strict panel, first 30 days (D = 11-23..12-22; code and direction check only)
+## Strict panel, first 30 days (scored before the scorer's constant-feature fix, 0d9d1d7; the binary `wd_change` is affected and will be rescored on the long panel with the nested t / regime baselines)
+
+### Table (D = 11-23..12-22; code and direction check only)
 
 The run is `score_markets.py panel --min-train 10`, using CF-PANEL's strict midnight-gate panel (lab cfb3fa2, data
 6da8e40), champion.blend, the level form and an expanding window. 16–20 days are scored. Positive means better. With
@@ -155,6 +157,14 @@ that is a new spec, not this one.
   - Below that, the result is reported as null. If `dgas7` scores the same or better, the trend adds nothing over gas.
 - **Expected size if true:** about +0.06 (CF-DECOMP's partial-information curve at ρ 0.4), which is below the
   ρ ≥ 0.5 bar. Even a pass is a candidate for a forward spec only and not a deployable result.
+- **Amendment 1 (2026-12-23 ~22:25 UTC, still before the long panel; the coordinator's slow-baseline rule,
+  DECOMP.md §4, lab 0d9d1d7):**
+  - Every set is also scored with `score.compare(P, X, baselines=('t', 'regime'), regime=1 − icon_share_DE)`.
+  - The headline becomes `gain_nested_t` and `gain_nested_regime` (X + B against B alone, same scored days). The regime
+    comparison is read without 12-03..12-06.
+  - The success rule adds: the nested gain over **both** t and regime has a 90 % interval above 0. trend7 is itself a
+    trend proxy, so a gain that only beats M0 counts as null.
+  - The scorer's constant-feature fix (slope 0) is in the harness used.
 - **Smoke test:** run on the 30-day panel, where it scores 1–2 days at min_train 28. That only checks that the code
   runs. The numbers were not read beyond the day counts.
 

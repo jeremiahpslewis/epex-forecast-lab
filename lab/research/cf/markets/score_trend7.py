@@ -8,7 +8,9 @@ Fixed before the long panel (D = 08-25..11-22) was seen. Nothing here may be tun
             fragile(X) for the one-day-later timestamp
   targets   deployable (P); diagnostic vs RL-adjusted target at sens 0.25 and 0.11 (post-gate TSO figures)
   subsets   all scored days; without 12-03..12-06; ICON regime (D <= 12-02); IFS regime (D >= 12-04)
-Prints aggregates only.
+Amendment 1 (2026-12-23, before the long panel): every set is also scored with score.compare against the slow
+baselines t (day index) and regime (1 - icon_share_DE); headline gain_nested_<B> = MAE(B) - MAE(X+B); the regime
+comparison is read on the subset without 12-03..12-06. Prints aggregates only.
 usage: python score_trend7.py [--panel-dir /home/user/epex-forecast-data]
 """
 import argparse
@@ -28,7 +30,7 @@ import decomp as C  # noqa: E402
 import run_panel as RP  # noqa: E402
 import score as S  # noqa: E402
 from features import build  # noqa: E402
-from load_panel import load_panel  # noqa: E402
+from load_panel import load_panel, load_manifest  # noqa: E402
 
 MIN_TRAIN = 28
 OUTLIERS = {dt.date(2026, 12, k) for k in (3, 4, 5, 6)}
@@ -69,6 +71,22 @@ def main():
                                                    vs_m0=C.fmt(s["gain_vs_m0"]), m0_vs_none=C.fmt(s["m0_vs_none"]))
     pd.set_option("display.width", 250)
     print(pd.DataFrame(rows).T.to_string())
+    # Amendment 1 (DECOMP.md section 4 slow-baseline rule): nested increments over a day index t and a regime dummy.
+    M = load_manifest(a.panel_dir)
+    regime = 1 - M["icon_share_DE"]
+    regime.index = pd.Index([d if isinstance(d, dt.date) else pd.Timestamp(d).date() for d in regime.index])
+    for tn, tgt in targets.items():
+        for sn in ("all", "no_outliers"):
+            for fn, F in sets.items():
+                for tag, FF in (("lag0", F), ("lag+1d", S.fragile(F))):
+                    try:
+                        o = S.compare(P, FF, baselines=("t", "regime"), regime=regime, blend=blend,
+                                      min_train=MIN_TRAIN, target=tgt, days=subsets[sn])
+                    except KeyError:
+                        continue
+                    print(f"\n[nested] target={tn} subset={sn} set={fn} {tag}"
+                          + ("   (regime: report the no_outliers line)" if sn == "all" else ""))
+                    print(S.compare_table(o))
 
 
 if __name__ == "__main__":
