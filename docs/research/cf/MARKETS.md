@@ -60,6 +60,18 @@ regime in which the blend runs high, explains the whole result. In the Sep–Nov
 rolling median bias tracks these regime changes without lagging them, and whether the market features (move from D-1's
 level, level change, neighbour spreads, day-type change) add anything beyond it.
 
+## Live days in CF-DECOMP's harness (score.py, preliminary)
+
+This uses `score_markets.py live --min-train 5` on the live record 12-10..12-24, with champion.blend, the level form
+and an expanding window. Each feature model is scored on 6–9 days, against M0 (intercept-only own bias) and with the
+one-day-later timestamp (fragile). In this table positive means better, which is the harness's sign. M0 against no
+correction is +0.51 [+0.29, +0.72] on 9 days. No market feature adds to M0. The best is `move` (mean forecast for D
+minus D-1's cleared mean) at +0.016 [−0.06, +0.09], which turns −0.007 under the one-day-later timestamp. Neighbour
+spread levels are −1.06 against M0, overfitting with 4 regressors on fewer than 9 training days. Changes of the level,
+of the spreads and of the Nordic level are −0.04 to −0.07. With this few days, the table shows only that the code runs
+and that nothing is large. The panel decides. The wf_lad.py cross-check on the same days agrees in sign and size
+(intercept-only −0.48 in its convention).
+
 ## Results to abandon
 
 - Continuous intraday as a D-1 revision signal. It is not gate-available from public aggregates.

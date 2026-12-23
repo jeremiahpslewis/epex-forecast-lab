@@ -1,0 +1,66 @@
+"""Score CF-MARKETS candidates with CF-DECOMP's harness (lab/research/cf/decomp/score.py). Prints aggregates only.
+
+Features (day-indexed by delivery day D, gate-available; see features.py for timestamps) are passed to
+walk_forward(..., form='level'), reported against no correction and against M0 (intercept-only own bias), and with
+fragile(X) for the one-day-later timestamp.
+
+usage: python score_markets.py live [--min-train 5]        (live record 12-10..12-24, preliminary)
+       python score_markets.py PANEL.parquet [--min-train 28]
+"""
+import argparse
+import os
+import sys
+import warnings
+
+import pandas as pd
+
+warnings.filterwarnings("ignore")
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(HERE, "..", "decomp"))
+import decomp as C  # noqa: E402
+import score as S  # noqa: E402
+from features import build  # noqa: E402
+
+CANDS = {
+    "move": ["move"],
+    "dlvl": ["dlvl"],
+    "lvl1": ["lvl1"],
+    "spr_core": ["spr_FR", "spr_NL", "spr_AT", "spr_PL"],
+    "dspr_core": ["dspr_FR", "dspr_NL", "dspr_AT", "dspr_PL"],
+    "nordic": ["nordic"],
+    "wd_change": ["wd_change"],
+    "a1": ["a1"],
+    "a_med7": ["a_med7"],
+}
+
+
+def features_for(P, blend):
+    e = (P[blend] - P["actual"])
+    alpha = e.groupby(level=0).median()
+    fmean = P[blend].groupby(level=0).mean()
+    return build(alpha, fmean, lag=0)
+
+
+def main():
+    ap = argparse.ArgumentParser(); ap.add_argument("panel"); ap.add_argument("--min-train", type=int, default=28)
+    ap.add_argument("--blend", default=C.BLEND); ap.add_argument("--window", type=int, default=None)
+    a = ap.parse_args()
+    if a.panel == "live":
+        import live_record as L
+        P = L.load()
+    else:
+        P = pd.read_parquet(a.panel)
+    X = features_for(P, a.blend)
+    rows = {}
+    for name, cols in CANDS.items():
+        for tag, XX in (("lag0", X[cols]), ("lag+1d", S.fragile(X[cols]))):
+            r = S.walk_forward(P, XX, blend=a.blend, min_train=a.min_train, window=a.window)
+            s = r.summary
+            rows[(name, tag)] = dict(n=s["n_days"], mae_none=s["mae_none"], mae_m0=s["mae_m0"], mae_cand=s["mae_cand"],
+                                     vs_none=C.fmt(s["gain_vs_none"]), vs_m0=C.fmt(s["gain_vs_m0"]),
+                                     m0_vs_none=C.fmt(s["m0_vs_none"]))
+    print(pd.DataFrame(rows).T.to_string())
+
+
+if __name__ == "__main__":
+    main()
