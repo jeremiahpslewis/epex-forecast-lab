@@ -88,6 +88,45 @@ The one positive deployable-or-diagnostic cell at the gate (`dgas28` against the
 sign under lag+1. On 9 days of one regime this shows only that no fuel feature carries a large signal; the panel
 decides.
 
+## Strict panel, first 30 days (D = 11-23..12-22; code and direction check only, no spec)
+
+Loader `lab/research/cf/panel/load_panel.py` (data main 6da8e40). Weather: ICON to 12-02, mixed on 12-03, IFS-only
+from 12-04. `run_tests.py --min-train 10` scores 20 days (19 under lag+1). Full table: scratch `fuel/panel30_tests.txt`.
+
+**H-FUEL-1, member slopes (in-sample LAD, 30 days, 90 % block CI).** b_trees = **+0.293** [−0.143, +0.384],
+b_timestral = +0.084 [−0.009, +0.282], difference +0.209 [−0.209, +0.263]. The prediction was −0.025 to −0.05, so
+falsification criteria 1 and 2 both fail, with the wrong sign. Without the outlier days 12-03..12-06: b_trees
++0.268, difference +0.184 [−0.039, +0.282]. The slope is confounded with the weather regime. Inside the regimes
+(ICON ≤ 12-02, n = 10; IFS ≥ 12-07, n = 16) the slopes are −0.34 and +0.14 for the trees, −0.21 and +0.03 for
+Timestral, −0.33 and +0.31 for the market route, so the sign is not stable and all members share it. Mean alpha: ICON
+period trees −1.46, Timestral −0.78, market −0.99; IFS period +1.53, +1.07, +1.24.
+**Status: rejected on these 30 days. The one remaining test is the 08-25..11-22 span (below).**
+
+**Walk-forward, gain vs M0 (ct/kWh; positive = better).** Several fuel features seem to beat M0 here, for example
+`co2ratio_gap` deployable +0.180 [+0.054, +0.305], `dgas540` +0.183, `deua7` +0.055 [+0.017, +0.093]. Many are
+better under lag+1 than at the gate (`dgas7` +0.027 → +0.131), which is a sign of a trend proxy, not of fuel
+information. Direct check, same harness:
+
+| feature(s) | all 20 days, deployable | all, RL-adj 0.11 | without 12-03..06 (16 d), deployable |
+|---|---|---|---|
+| day index `t` (pure trend) | +0.294 [+0.168, +0.426] | +0.132 [+0.031, +0.242] | +0.398 [+0.242, +0.542] |
+| IFS dummy (D ≥ 12-04) | +0.308 [+0.188, +0.428] | +0.151 [+0.049, +0.256] | +0.368 [+0.258, +0.472] |
+| `co2ratio_gap` | +0.180 [+0.054, +0.305] | +0.081 [+0.006, +0.162] | +0.244 [+0.109, +0.385] |
+| `co2ratio_gap` + IFS dummy | +0.279 [+0.190, +0.368] | +0.120 [+0.049, +0.197] | +0.340 [+0.228, +0.450] |
+
+A trend or a regime dummy beats every fuel feature, and `co2ratio_gap` adds nothing to the IFS dummy. In 30 days
+with one level step of about 2.5 ct/kWh (alpha about −1 before 12-04 and +1.3 after), any variable that is
+monotone in time beats an M0 that adapts slowly. **These gains are not evidence for fuel.** The step coincides with
+the switch to IFS weather, the fall in gas and the start of December, and 30 days cannot separate the three.
+(CF-REVISIONS puts the IFS artefact at only about +0.3 of the December level, so the dummy is a proxy for the step,
+not an explanation of it.)
+
+**Pre-stated before the 08-25..11-22 span is seen.** That span is all ICON. `co2ratio_gap` goes from −18 to −31 and
+gas rises from 67 to 92, so the fuel variable moves without the weather switch. H-FUEL-1 survives only if, there,
+(i) b_trees < 0 with its 90 % CI below 0, (ii) b_trees − b_timestral < 0, and (iii) `co2ratio_gap` beats M0 in the
+walk-forward and still adds to the day index `t` (increment over `t` with a CI above 0). I002 found nothing for gas
+or EUA on 09-08..11-07, so my prior is low.
+
 ## Pre-stated hypothesis H-FUEL-1 (written 2026-12-23, before any panel day was seen)
 
 **Mechanism.** The trees (`pricepredictor.py`) average an absolute model and a model of price/gas, and neither sees
@@ -147,4 +186,6 @@ score both against raw alpha and against alpha net of the RL channel.
 5. Regimes (16–21 local, high/low residual load) and the one-day-later timestamp shift.
 
 ## Abandoned
+- H-FUEL-1 on the 30-day panel (wrong sign; confounded with the weather regime). Final verdict waits for 08-25..11-22.
+- Reading any fuel walk-forward gain on a window that holds a level step as fuel information; always compare with `t` and a regime dummy.
 - EUA through the market route's frozen carbon (bounded at ~0.08 ct/kWh by the 7-day re-levelling).
