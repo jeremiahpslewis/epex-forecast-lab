@@ -28,9 +28,11 @@ def main():
     days = sorted(set(P.index.get_level_values(0)))
     F = features([d.isoformat() for d in days])
     F.index = pd.Index([date.fromisoformat(x) for x in F.index])
-    tgt = run_panel.rl_offset(P)
+    variants = [("deployable", {}),
+                ("RL-adj sens=default (diagnostic, post-gate TSO)", {"target": run_panel.rl_offset(P)}),
+                ("RL-adj sens=0.11 (diagnostic, post-gate TSO)", {"target": run_panel.rl_offset(P, sens=0.11)})]
     for cols in SETS:
-        for lab, kw in (("deployable", {}), ("vs RL-adjusted target (diagnostic, post-gate TSO)", {"target": tgt})):
+        for lab, kw in variants:
             for frag in (False, True):
                 X = S.fragile(F[cols]) if frag else F[cols]
                 s = S.walk_forward(P, X, min_train=a.min_train, **kw).summary
