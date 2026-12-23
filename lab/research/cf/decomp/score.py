@@ -50,7 +50,7 @@ def lad_fit(X: np.ndarray, y: np.ndarray, lam: float = 0.0, w: np.ndarray | None
     n, p = X.shape
     w = np.ones(n) if w is None else w
     # variables: b+ (p), b- (p), u+ (n), u- (n);  X(b+ - b-) + u+ - u- = y
-    pen = np.r_[0.0, np.full(p - 1, lam)]
+    pen = np.r_[0.0, np.full(p - 1, max(lam, 1e-9))]     # tiny floor: all-zero columns stay at exactly 0
     c = np.r_[pen, pen, w, w]
     Xs = csr_matrix(X)
     A = hstack([Xs, -Xs, identity(n, format="csr"), -identity(n, format="csr")], format="csr")
@@ -126,12 +126,20 @@ def walk_forward(P: pd.DataFrame, X: pd.DataFrame | None, blend: str = C.BLEND, 
             last_fit_day = D
             mu, sd = None, None
             Xt = None
+            live = None
             if X is not None and X.shape[1]:
                 Xt = X.loc[tr]
+                # a feature constant on the training set (e.g. a regime dummy before the first day of the new regime)
+                # has no identified slope: it is zeroed for this fit, so it cannot extrapolate an arbitrary LP vertex
+                live = (Xt.std() > 1e-12).values
                 if standardise:
-                    mu, sd = Xt.mean(), Xt.std().replace(0, 1.0)
+                    mu, sd = Xt.mean(), Xt.std().where(lambda v: v > 1e-12, 1.0)
                     Xt = (Xt - mu) / sd
-            fitted = {"mu": mu, "sd": sd}
+                else:
+                    mu, sd = Xt.mean() * 0, Xt.std() * 0 + 1.0
+                Xt = Xt.copy()
+                Xt.loc[:, ~live] = 0.0
+            fitted = {"mu": mu, "sd": sd, "live": live}
             for g in groups:
                 ys, Zs, Z0s = [], [], []
                 for d in tr:
@@ -146,8 +154,10 @@ def walk_forward(P: pd.DataFrame, X: pd.DataFrame | None, blend: str = C.BLEND, 
         xD = None
         if X is not None and X.shape[1]:
             xD = X.loc[[D]]
-            if standardise:
-                xD = (xD - fitted["mu"]) / fitted["sd"]
+            xD = (xD - fitted["mu"]) / fitted["sd"]
+            if fitted["live"] is not None:
+                xD = xD.copy()
+                xD.loc[:, ~fitted["live"]] = 0.0
         zD = _design(xD, [D]) if xD is not None else np.ones((1, 1))
         eD, wD = eday[D], wday[D].values
         c_c = np.zeros(len(eD))
@@ -197,3 +207,56 @@ def own_error_features(P: pd.DataFrame, blend: str = C.BLEND, members=C.M_CORE, 
         out[f"alpha_lag{k}"] = a.shift(k)
     out["alpha_med7"] = a.shift(1).rolling(7, min_periods=4).median()
     return out
+
+
+# ----------------------------------------------------------------------------------------- slow baselines (rule 2026-12-23)
+def baseline_features(days, kind: str, regime: pd.Series | None = None) -> pd.DataFrame:
+    """Day-level design of a slow baseline. 't': the day index (ordinal). 'regime': the weather regime as known at the
+    gate, 1 - icon_share_DE from load_manifest (gate-known: the run itself records which weather model it read)."""
+    days = pd.Index(days)
+    if kind == "t":
+        return pd.DataFrame({"t": [d.toordinal() for d in days]}, index=days, dtype=float)
+    if kind == "regime":
+        if regime is None:
+            raise ValueError("baseline 'regime' needs regime= (a day-indexed Series, e.g. 1 - manifest.icon_share_DE)")
+        r = regime.copy()
+        r.index = pd.Index(r.index)
+        return pd.DataFrame({"regime": r.reindex(days).astype(float).values}, index=days)
+    raise ValueError(kind)
+
+
+def compare(P: pd.DataFrame, X: pd.DataFrame, baselines=("t", "regime"), regime: pd.Series | None = None,
+            **kw) -> dict:
+    """Score candidate X against M0 and against each slow baseline B in the same harness (same scored days):
+      gain_vs_<B>      = MAE(B alone) - MAE(X alone)
+      gain_nested_<B>  = MAE(B alone) - MAE(X + B)        (value of X beyond the baseline: the rule's headline)
+    Rule (DECOMP.md section 4): on a window that contains a level step, every candidate reports both, not only vs M0."""
+    days = pd.Index(sorted(P.index.get_level_values(0).unique()))
+    res = {"cand": walk_forward(P, X, **kw)}
+    for b in baselines:
+        B = baseline_features(days, b, regime)
+        res[b] = walk_forward(P, B, **kw)
+        res[f"cand+{b}"] = walk_forward(P, X.join(B, how="inner"), **kw)
+    common = None
+    for r in res.values():
+        common = r.daily.index if common is None else common.intersection(r.daily.index)
+    out = {"n_days": len(common), "results": res}
+    c = res["cand"].daily.loc[common]
+    out["mae"] = {k: float(r.daily.loc[common, "mae_cand"].mean()) for k, r in res.items()}
+    out["mae"]["none"] = float(c.mae_none.mean())
+    out["mae"]["M0"] = float(c.mae_m0.mean())
+    out["gain_vs_M0"] = C.block_boot((c.mae_m0 - c.mae_cand).values)
+    for b in baselines:
+        bb = res[b].daily.loc[common, "mae_cand"]
+        out[f"gain_vs_{b}"] = C.block_boot((bb - c.mae_cand).values)
+        out[f"gain_nested_{b}"] = C.block_boot((bb - res[f"cand+{b}"].daily.loc[common, "mae_cand"]).values)
+        out[f"{b}_vs_M0"] = C.block_boot((c.mae_m0 - bb).values)
+    return out
+
+
+def compare_table(o: dict) -> str:
+    lines = [f"days {o['n_days']}  MAE " + "  ".join(f"{k} {v:.3f}" for k, v in o["mae"].items())]
+    for k, v in o.items():
+        if k.startswith(("gain_", )) or k.endswith("_vs_M0"):
+            lines.append(f"  {k:18s} {C.fmt(v)}")
+    return "\n".join(lines)

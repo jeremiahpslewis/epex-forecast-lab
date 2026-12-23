@@ -186,6 +186,30 @@ split by the flag where both regimes occur.
   - **The increment over M0 is the value of the features.** M0 is the null the brief calls B0 (confirmed by the
     coordinator, 2026-12-23). For reference, the rolling 7-day median form of B0 is also computed (`own_error_features`,
     `alpha_med7`).
+- **Slow baselines** (rule adopted 2026-12-23 on CF-FUEL's proposal). On a window that contains a level step, any
+  slowly moving feature beats a slow M0. On the 30-day panel, a day index gains +0.29 over M0 and an IFS dummy +0.31.
+  So every candidate also reports, with `score.compare(P, X, baselines=('t', 'regime'), regime=1 − icon_share_DE)`:
+  - `gain_vs_<B>`: X alone against the baseline B alone;
+  - **`gain_nested_<B>`: X + B against B alone, which is the headline.**
+
+  B is either `t` (the day ordinal) or `regime` (1 − `icon_share_DE` from `load_manifest`). The regime is gate-known:
+  the run records which weather model it read.
+
+  A feature that is constant on a training set, such as the regime dummy before the first IFS day, gets no slope in
+  that fit, so it cannot extrapolate an arbitrary value.
+
+  On the strict panel with the outlier days, the regime baseline is unstable. Its first IFS fits extrapolate from the
+  mixed day 12-03 (MAE 6.5 on 22 days). Report it without those days.
+
+  Example on the strict panel without the outlier days, for the own-error lag-1 feature (`min_train = 7`, 18 days):
+
+  | comparison | gain |
+  |---|---|
+  | against M0 | +0.130 [+0.063, +0.194] |
+  | nested over t | −0.022 [−0.043, −0.002] |
+  | nested over regime | −0.014 [−0.031, +0.001] |
+
+  The regime dummy alone beats M0 by +0.271 [+0.171, +0.374].
 - **Fragility.** `fragile(X)` uses x_{D−1} for D, as if every feature were published a day later. A gain that
   disappears is reported as fragile.
 
