@@ -157,7 +157,7 @@ that is a new spec, not this one.
   - Below that, the result is reported as null. If `dgas7` scores the same or better, the trend adds nothing over gas.
 - **Expected size if true:** about +0.06 (CF-DECOMP's partial-information curve at ρ 0.4), which is below the
   ρ ≥ 0.5 bar. Even a pass is a candidate for a forward spec only and not a deployable result.
-- **Amendment 1 (2026-12-23 ~22:25 UTC, still before the long panel; the coordinator's slow-baseline rule,
+- **Amendment 1 (2026-12-23; authoritative timestamp = lab main merge 84a57c1; still before the long panel; the coordinator's slow-baseline rule,
   DECOMP.md §4, lab 0d9d1d7):**
   - Every set is also scored with `score.compare(P, X, baselines=('t', 'regime'), regime=1 − icon_share_DE)`.
   - The headline becomes `gain_nested_t` and `gain_nested_regime` (X + B against B alone, same scored days). The regime
