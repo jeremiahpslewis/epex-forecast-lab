@@ -92,7 +92,7 @@ Steps and budgets (each process at most 20 minutes; the whole cycle well inside 
    `docs/live/<D>.md` to the lab's `main` and push. A forecast pushed after the deadline is still issued, but its
    record must say so (the evening's summary and the note). **Pushes** (2026-12-23, after research commits on data main
    made every plain retry fail while the log said the forecast was out): each push gets up to four tries with
-   `git pull --rebase` before every retry (both repositories only gain files, so a rebase over others' commits is safe),
+   `git pull --rebase --autostash` before every retry and a final push after the fourth (both repositories only gain files, so a rebase over others' commits is safe),
    and the log keeps three lines apart: "exported (committed locally)", "pushed and verified on origin/main"
    (`forecasts/<D>/SHA256SUMS` on `origin/main` is the same blob as the local one) and "PUSH FAILED ... NOT on
    origin/main". "issue done" is logged only after that check; otherwise the line is "ISSUE NOT CONFIRMED". The lab note

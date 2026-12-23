@@ -79,3 +79,12 @@ def test_forecast_on_remote_fails_without_a_push(tmp_path):
     _, ours = _setup(tmp_path)
     r = _run(ours, "forecast_on_remote && echo VERIFIED || echo MISSING")
     assert r.stdout.strip() == "MISSING"
+
+
+def test_push_main_rebases_with_a_modified_tracked_file(tmp_path):
+    # the lab checkout often has docs/live/tso_pubtime.csv modified at push time; --autostash keeps the retry working
+    origin, ours = _setup(tmp_path)
+    (ours / "README").write_text("data, modified and not committed\n")
+    r = _run(ours, 'push_main "$DATA" data && echo PUSHED; forecast_on_remote && echo VERIFIED || echo MISSING')
+    assert "PUSHED" in r.stdout and "VERIFIED" in r.stdout, r.stdout + r.stderr
+    assert (ours / "README").read_text() == "data, modified and not committed\n"   # the local change survives

@@ -149,9 +149,12 @@ push_main() {
     for i in 1 2 3 4; do
         git -C "$repo" push -q origin HEAD:main && return 0
         log "$what: push rejected or failed (try $i); pull --rebase and retry"
-        git -C "$repo" pull -q --rebase origin main || { log "$what: pull --rebase failed"; git -C "$repo" rebase --abort 2>/dev/null; }
+        # --autostash: a modified tracked file (e.g. docs/live/tso_pubtime.csv in the lab checkout) must not stop the rebase
+        git -C "$repo" pull -q --rebase --autostash origin main || { log "$what: pull --rebase failed"; git -C "$repo" rebase --abort 2>/dev/null; }
         sleep $((2 ** i))
     done
+    git -C "$repo" push -q origin HEAD:main && return 0   # the last rebase gets its own push
+    log "$what: push failed after 4 rebases"
     return 1
 }
 # the issued forecast is on the data repository's origin/main, byte for byte (same SHA256SUMS blob as the local commit)
