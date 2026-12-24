@@ -88,6 +88,40 @@ def _fetch_prices(first: date, last: date) -> pd.Series:
     return s[(s.index >= day_index(first)[0]) & (s.index <= day_index(last)[-1])]   # no fill past the requested days
 
 
+SMARD_URL = "https://www.smard.de/app/chart_data/4169/DE-LU/"   # BNetzA SMARD, filter 4169 = day-ahead price DE-LU
+
+
+def _smard_prices(first: date, last: date) -> pd.Series | None:
+    """second fallback: SMARD (BNetzA) quarter-hourly DE-LU day-ahead prices, EUR/MWh -> ct/kWh, weekly files. Equal to
+    energy-charts where both have data (CF-DECOMP, 5,088 QH), but SMARD has gaps (no 2026-12-20): returns None unless
+    every quarter hour of first..last is present, so the caller raises rather than join NaN actuals"""
+    lo, hi = day_index(first)[0], day_index(last)[-1]
+    try:
+        with urllib.request.urlopen(SMARD_URL + "index_quarterhour.json", timeout=60) as r:
+            stamps = json.loads(r.read())["timestamps"]
+        parts = []
+        week = pd.Timedelta(days=7, hours=1)
+        for ts in stamps:
+            t = pd.Timestamp(ts, unit="ms", tz="UTC")
+            if t > hi or t + week < lo:
+                continue
+            with urllib.request.urlopen(f"{SMARD_URL}4169_DE-LU_quarterhour_{ts}.json", timeout=60) as r:
+                ser = json.loads(r.read())["series"]
+            parts.append(pd.Series([v for _, v in ser], index=pd.to_datetime([t for t, _ in ser], unit="ms", utc=True), dtype=float))
+    except Exception:  # noqa: BLE001 - SMARD unreachable: no fallback
+        return None
+    if not parts:
+        return None
+    s = pd.concat(parts).sort_index()
+    s = s[~s.index.duplicated(keep="last")].dropna() / 10.0
+    s = s[(s.index >= lo) & (s.index <= hi)]
+    want = pd.date_range(lo, hi, freq="15min")
+    if not want.isin(s.index).all():
+        return None
+    print("energy-charts unavailable: prices from SMARD (BNetzA chart_data 4169)", flush=True)
+    return s.reindex(want)
+
+
 def _local_store_prices(first: date, last: date) -> pd.Series | None:
     """fallback when energy-charts is down: the lab's own DE-LU price store in scratch (the same energy-charts series,
     ct/kWh, written by bootstrap_stores.py / the live fetch), if it covers first..last"""
@@ -117,8 +151,10 @@ def actual_prices(first: date, last: date, refresh: bool = False) -> pd.Series:
             return c
     try:
         s = _fetch_prices(lo, hi)
-    except Exception:  # noqa: BLE001 - energy-charts down after the retries: the local store, else the error
+    except Exception:  # noqa: BLE001 - energy-charts down after the retries: the local store, then SMARD, else the error
         s = _local_store_prices(lo, hi)
+        if s is None:
+            s = _smard_prices(lo, hi)
         if s is None:
             raise
     if os.path.exists(fn):
