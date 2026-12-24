@@ -486,9 +486,35 @@ Partial-information bar (bound +0.537 net of M0): ρ = 0.3 / 0.5 / 0.7 recover +
 - Gate-known own-error information is worth at most about 0.02–0.04, and nothing beyond the regime step.
 - A new predictor needs ρ ≥ 0.5 against α net of M0 to reach about 0.08.
 
+## 10. Synthesis table, in progress (candidates scored with `score.compare`; strict 120-day panel, excl. 12-03..06)
+
+`min_train = 28`, expanding window, daily refit, 88 scored days. Each row gives the gain over M0 and nested over the
+day index t and over the regime dummy, all with 90 % 7-day block bootstrap intervals. The last two columns are a
+diagnostic against the RL-adjusted target (0.25 ct/kWh per GW) and the fragility check (every feature one day later).
+
+**CF-FUEL** (`lab.research.cf.fuel.run_tests.feats`; THE final of gas day D−3 and EEX auctions on D−2 or earlier,
+FUEL.md). H-FUEL-1 was rejected in CF-FUEL's own pre-registered run, and this table is for completeness only, as a
+closed line.
+
+| features | vs M0 | nested over t | nested over regime | RL-adjusted vs M0 | fragile vs M0 |
+|---|---|---|---|---|---|
+| co2ratio_gap | −0.002 [−0.027, +0.024] | +0.030 [−0.007, +0.076] | −0.013 [−0.032, +0.004] | −0.005 | −0.003 |
+| dgas540 | +0.011 [−0.021, +0.048] | +0.033 [−0.007, +0.081] | −0.011 [−0.029, +0.005] | +0.000 | +0.006 |
+| dgas7 | +0.028 [−0.006, +0.061] | +0.013 [−0.012, +0.038] | −0.000 [−0.023, +0.021] | +0.004 | +0.013 |
+| dgas28 | +0.032 [−0.006, +0.077] | +0.005 [−0.017, +0.027] | −0.006 [−0.020, +0.008] | +0.006 | +0.021 |
+| deua7 | +0.019 [−0.033, +0.065] | +0.006 [−0.037, +0.044] | −0.002 [−0.048, +0.037] | +0.010 | +0.001 |
+| dsrmc7 | +0.028 [−0.007, +0.063] | +0.014 [−0.013, +0.040] | −0.000 [−0.024, +0.022] | +0.005 | +0.013 |
+
+No fuel feature adds anything beyond the regime step, and none clears +0.035 against M0. The same holds against the
+price-mapping target, where every row is within ±0.01. The line stays closed. EUA auction data in scratch end on
+2026-12-14.
+
+**CF-MARKETS:** pending its pre-registered run.
+
 ## Results to abandon (running list)
 
 - *"M0/B0 own-bias tracking is worth about +0.5"* (live record, §3): it does not survive a regime change. On the strict panel across ICON→IFS it gives −0.02 [−0.15, +0.11] (§6.4). Kept only as the null model, not as a candidate.
 - *"The common level error is largely weather staleness"*: not supported. Strict and live-like α\* correlate 0.92–0.98, and staleness explains about 0 of var(α\*) (§7.2). Weather revisions are not a lever for α; they matter for RL and shape.
+- *Fuel and carbon features (gas and EUA changes over 7/28/540 days, SRMC change, co2ratio_gap) as level predictors*: closed. H-FUEL-1 was rejected pre-registered (FUEL.md), and on 120 days every set is ≤ +0.03 against M0 and ≤ 0 nested over the regime dummy (§10).
 - *Frame B's transfer assumption (IFS ≈ +0.7 in December, carried over from the November A/B)*: rejected by the native ICON-EU December reruns, which give +0.31 (§3).
 - *Claim (f42a776): "the IFS switch's contribution to December's α\* is bounded by the wind part, +0.18 to +0.28; CF-REVISIONS double-counts."* Withdrawn 2026-12-23: it measured against the truth where the question is about the ICON counterfactual (§3, two frames).
