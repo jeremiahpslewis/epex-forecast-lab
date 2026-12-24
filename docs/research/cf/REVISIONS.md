@@ -269,6 +269,49 @@ Champion, forecast minus TSO, GW (base booster set):
   side, while (a) restores the input `matchedifs` was designed around. Judged live in the IFS regime, `matchedifs`
   is being evaluated on a degenerate input.
 
+## 4e. Are matchedifs' spread features degenerate in the IFS-only regime? (2026-12-24)
+
+**Mechanism, from the code.** `faithful_bt.ifs_features` computes the spreads as store 120 m wind minus IFS 100 m wind.
+In the IFS-only regime, `s3_weather.stored_vars` builds the store's 120 m wind as IFS 100 m × 1.2^(1/7). The served
+spread is therefore 0.0264 × IFS w100 at every point: positive, about 0.3–1.0 km/h, and identical in signed and
+absolute form. This holds for panel and live alike, because both read the same store. The live npz files are not in
+this session's scratch, so live values were not read; the panel and the code fix them.
+
+**Values.** These come from the A/B arms' grid vintages (`lab/research/cf/revisions/spread_check.py`), hourly, in
+km/h, at lead d2 (d1 is similar):
+
+| feature | ICON regime, Nov 15–25 (5/50/95 %) | what native ICON would give, Dec 10–23 | served in Dec (IFS-only) |
+|---|---|---|---|
+| spread_onshore | −2.06 / +1.99 / +9.75 | −1.18 / +3.19 / +6.39 | +0.30 / +0.64 / +0.92 |
+| spread_north | −3.63 / +3.86 / +9.78 | −0.64 / +4.90 / +11.88 | about the same as onshore |
+| spread_offshore | −7.52 / +1.20 / +9.88 | −6.35 / +2.49 / +11.57 | about the same as onshore |
+| absdiff_onshore | +3.76 / +5.68 / +11.33 | +3.96 / +5.78 / +8.36 | +0.30 / +0.64 / +0.92 |
+
+- `absdiff_onshore` is out of range. Every served December hour is below the ICON regime's 5th percentile (0.00
+  within, 1.00 below).
+- The signed spreads stay inside the range but are pinned near zero with almost no variance. A model that learned
+  from a spread of median +2 to +4 km/h therefore sees "the models agree" on every hour.
+- The comparison is with 11 November days, not 540-day quantiles. The IFS features are NaN on about 88 % of training
+  rows, since the IFS archive starts around 08-29, so the populated training rows are the ICON-regime autumn this
+  window represents.
+
+**Day by day.** The matchedifs − matched MAE gap does not track the size of the lost spread: the correlation with the
+lost `absdiff_onshore` is −0.27 over 13 days. The 19 IFS days give:
+- mean +0.061 [+0.004, +0.138] and median +0.015;
+- without 12-21 (+0.646): +0.028 [−0.004, +0.063];
+- also without 12-03..12-06: +0.026 [−0.006, +0.063].
+On ICON days the mean is −0.053, the median −0.041, and no day exceeds +0.18. The gap is positive on 68 % of IFS days
+against 26 % of ICON days.
+
+**Verdict:**
+- **Mathematical verification:** the degeneracy is exact, by construction.
+- **Model correspondence:** the shadow is being judged live on an input it was not designed for.
+- **Economic significance:** the reversal is consistent in sign (median, share of days), but its size rests mainly on
+  one day. The robust statement is that matchedifs lost its ICON-day gain of about 0.05 and now sits near +0.02. A
+  loss of about 0.06 is not robust.
+- **Publication relevance:** the live record of `matchedifs` from 12-04 does not measure the I008 design and should
+  be labelled as such.
+
 ## 5. Fix options at source, for the owner (effort and risk)
 
 None of the three has a demonstrated MAE gain (§4, §4b). The case for each is train/serve consistency of the
