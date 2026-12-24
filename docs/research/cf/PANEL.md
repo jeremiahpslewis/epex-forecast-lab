@@ -34,8 +34,40 @@ cut at gas day D-1); it is not built yet.
   - S3 data_run vintages (`lab/inputs/s3_weather.py vintage`), D = 2026-09-25 .. 2026-12-22. The bucket keeps runs from
     2026-09-21 (runs of 09-20 are partly deleted: reading them fails), which with the k = 3 lookback makes 09-25 the
     first day. Same source family as the training archive and as live since 2026-12-07; no quota.
-  - Open-Meteo previous-runs API (`lab/inputs/fetch_vintages.py`), D = 2026-08-25 .. 09-24, fetched after the 00:00 UTC
-    quota reset; an overlap of about ten days is run on both sources to measure the source effect. (pending)
+  - Open-Meteo previous-runs API (`lab/inputs/fetch_vintages.py`), D = 2026-08-25 .. 09-24, fetched 2026-12-24
+    00:03..02:43 UTC (`weather_vintage_source: api`; `weather_model_mix_DE` is null because the API's best-match
+    choice of model is its own). The source effect is measured below.
+- **matchedifs** starts 2026-08-31: the IFS archive starts 2026-08-29 and on 08-25..08-30 no IFS run covers any hour of
+  D, so the member would be matched with NaN IFS features. Those days list it in `missing_members` with a
+  `missing_reasons` entry. On 08-31 to late September it trains on days to weeks of IFS history only; treat it as
+  weaker there.
+- Current span: strict 2026-08-25..12-22 (120 days; matchedifs 114); live_like 2026-09-25..12-22 (89 days).
+
+## Does the switch of weather source on 2026-09-25 move the error? (API vs S3 overlap)
+
+The champion was re-run on 2026-09-25..10-07 (13 days; 10-08 hit the 20-minute budget and is not in the comparison)
+with the API vintages instead of the S3 ones, everything else identical. Scratch: `$LAB_SP/cf_panel/source_overlap.csv`.
+
+| component | MAE api | MAE s3 | mean abs(api − s3) | daily mean error: diff api − s3, mean (sd) | corr of daily mean error |
+|---|---|---|---|---|---|
+| blend | 1.382 | 1.424 | 0.301 | −0.045 (0.170) | 0.987 |
+| trees | 1.537 | 1.610 | 0.542 | −0.055 (0.275) | 0.978 |
+| timestral | 1.377 | 1.379 | 0.276 | +0.040 (0.205) | 0.983 |
+| market | 1.607 | 1.627 | 0.239 | −0.118 (0.151) | 0.992 |
+
+The residual-load forecast differs by 0.78 GW mean absolute between sources (bias −0.08 GW); its error against the
+realised residual load is 2.18 GW (api) and 2.25 GW (s3).
+
+Reading, with its limits:
+- **Mathematical:** on 13 days the blend's daily mean error moves by −0.045 ct/kWh on average (t = −0.95), and the
+  variance of the day-to-day change is 2.7% of the variance of the daily mean error itself. The blend MAE is 0.043
+  lower with API vintages (t = −1.04; API better on 8 of 13 days). Neither is distinguishable from zero.
+- **For the decomposition:** a level shift in alpha at 09-25 caused by the source is not visible at this resolution;
+  the panel can be pooled across 09-25 without a source dummy. The source does add idiosyncratic noise (0.30 mean
+  abs on the blend, mostly within-day), which is of the same order as the strict-vs-live gap, so per-QH comparisons
+  across the boundary carry about 0.3 ct/kWh of source noise.
+- **What it does not show:** the overlap is in the ICON era and in autumn only; it says nothing about the December IFS
+  regime. Thirteen days can detect a shift of about 0.1 ct/kWh in alpha (two standard errors), not smaller.
 
 ## A regime change in the weather source: no DWD ICON on S3 after 2026-11-30
 
@@ -158,13 +190,39 @@ the training archive copies. The decomposition shares hardly move between the th
 strict panel is already a fair proxy; for levels (how large alpha is) live_like is the closer one. The same limits as
 above: 11–12 December days, all IFS-only.
 
+### Live-like in the ICON era (2026-09-25..11-22, 59 days)
+
+There is no live forecast to compare with here, so this is strict against live_like only, mean over days, ct/kWh;
+d_alpha is the live_like minus strict daily mean error (scratch npz, both modes):
+
+| member | MAE strict | MAE live_like | mean abs(live_like − strict) | d_alpha mean (sd) | live_like better (days of 59) |
+|---|---|---|---|---|---|
+| champion | 1.872 | 1.761 | 0.719 | +0.146 (0.622) | 37 |
+| matched | 1.846 | 1.733 | 0.713 | +0.239 (0.589) | 38 |
+| matchedifs | 1.793 | 1.709 | 0.651 | +0.196 (0.537) | 37 |
+| upstream | 2.749 | 2.595 | 1.040 | −0.071 (0.684) | 35 |
+
+The two modes differ about three times as much here as in December (0.72 against 0.22–0.48 ct/kWh on the champion).
+That fits the model mix: in the ICON era live_like takes ICON-D2 for 71–88% of D's hours from the freshest run out by
+the gate, while the strict rule (run out by gate − 6 h, at 24·k h before the valid time) leaves ICON-D2 at about 25% and
+falls to ICON-EU; in December both read the same IFS runs. Live_like is 6% better in MAE on every member.
+
+For the decomposition this matters in two ways. The day-to-day change in alpha_d between modes has an sd of 0.54–0.68, about three to four times the API/S3
+source effect (0.17), so the day effects are mode-dependent in the ICON era. And it shifts the mean of
+alpha by +0.15 to +0.24 for the three lab members (t ≈ 1.8 champion, 3.1 matched, 2.8 matchedifs on 59 days, treating
+days as independent) but not for upstream. The live_like panel is the better stand-in for what live would have done
+before December; the strict panel understates how fresh the live weather was. Neither has a live benchmark for these
+days, so "closer to live" is an inference from the December check, not a measurement.
+
 ## Known gaps
 
 - `app` has no backtest path and is not in the panel. It is not a near-copy of the champion live (mean abs difference
   0.170 ct/kWh, MAE 2.054 vs 2.126 over 12 days), so its absence is a real omission for the decomposition.
 - `naive` (same local QH at D-7) is a price series and is never published; `load_panel.py` builds it from prices.
-- Span start is bounded by the S3 data_run retention (runs from about 2026-09-21; 09-20 is partly deleted). Days
-  2026-08-25..09-24 need previous-runs API vintages (quota-limited, pending), labelled per day in the manifest.
+- Span start: S3 data_run retention (runs from about 2026-09-21; 09-20 partly deleted) puts the S3 start at 09-25;
+  2026-08-25..09-24 use previous-runs API vintages, labelled per day in the manifest. The source switch has no
+  detectable effect on alpha (section above).
+- matchedifs is missing on 2026-08-25..08-30 (no IFS cover).
 - No DWD ICON on S3 after 2026-11-30: the panel has an ICON era and an IFS-only era, and so does live. Any
   decomposition across the span should allow a break there.
 - The agreement with live is measured on 11–12 December days only.
