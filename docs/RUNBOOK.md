@@ -109,6 +109,35 @@ Steps and budgets (each process at most 20 minutes; the whole cycle well inside 
 If the fetch fails outright: rerun `live_forecast.py --skip-fetch --out DIR` on an earlier snapshot (`DIR` holding
 `stores/` and `fetch_log.json`). See `docs/LIVE.md` for the fallbacks.
 
+## Proposal for META: keep each night's weather inputs for exact replays (not in force)
+
+CF-PANEL (2026-12-24) found that a live day cannot be replayed exactly elsewhere: rebuilding the weather rows from S3
+moves the trees by up to 1.1 ct/kWh. What exists and what it costs, measured on the snapshots of 12-10 to 12-25:
+
+- DAILY's scratch already keeps every issued snapshot (`$LAB_SP/live/<D>/`): the stores exactly as the runs read them,
+  the raw S3 fetch files (`s3_weather_*.parquet`, `grid_prev_live.parquet*`) and the logs. That is 63 to 64 MB a day,
+  1.9 GB for the 19 days so far, so 30 days cost about 2 GB of scratch. Replays inside this session are exact already;
+  the snapshots of 12-20 and 12-21 were replayed that way. But scratch belongs to this one session and is lost if its
+  container is rebuilt, and other sessions cannot read it.
+- Most of a snapshot is history the data repository already holds or must never hold. Its weather stores are 58 MB,
+  nearly all of it rows that are also in `inputs/weather/`, and its price stores may not leave scratch. The rows that
+  only the night's fetch has are the ones from about D-4 on. For all nine weather stores together they come to 0.56 MB
+  as zstd parquet (8,712 rows for D = 12-25). Adding the raw S3 fetch files (1.8 MB) gives about 2.4 MB a night, or
+  about 70 MB for 30 days.
+
+Proposal: after each issue, export these weather rows from D-4 on, together with the night's raw S3 fetch files, under
+`inputs/weather_live/<D>/` in the data repository, with an allow-list entry in `export_data.py`. A replay would then use
+the archive for the older rows and this tail for the rest. The export would hold weather only, never prices. Before this
+is adopted, two things need checking:
+
+- whether the archive's settled rows before D-4 equal the live store's rows (the archive is rewritten as the previous
+  month fills);
+- whether a replay built from archive plus tail reproduces an issued run to the last digit, in the way the 12-21
+  control run reproduced the issued trees to 5e-5 from the full snapshot.
+
+Until META decides, nothing is exported: DAILY keeps the full snapshots in scratch for at least 30 days and can run a
+replay for any session that asks.
+
 ## The team forecast and the policy
 
 The issued team forecast A is built by EPEX META's code, `lab/policy/apply.team_forecast(all_df, D)` on the night's
