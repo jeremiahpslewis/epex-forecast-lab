@@ -177,9 +177,55 @@ that is a new spec, not this one.
 - **Smoke test:** run on the 30-day panel, where it scores 1–2 days at min_train 28. That only checks that the code
   runs. The numbers were not read beyond the day counts.
 
+## Result CF-MARKETS-001 (one run, 2026-12-24 ~12:20–13:05 UTC; lab 0f366d8, data 53802f1): **null**
+
+The test was run once as registered and amended: live_like (D = 09-25..12-22, 89 days) and strict (08-25..12-22,
+120 days), min_train 28, expanding window, champion.blend. Positive means better, and intervals are 90 % 7-day block
+bootstrap.
+
+The run was split into restartable chunks (`--part`, `--targets`, `--nested-subsets`, `--sets`) to respect the
+20-minute rule. The computation is deterministic, so this is still one run. The nested comparisons for the RL-adjusted
+diagnostic targets were stopped unfinished for time. The success rule is defined on the deployable score, and the
+flat diagnostic table is complete.
+
+**Headline, deployable, without 12-03..12-06, trend7 at lag 0 (lag+1d in brackets):**
+
+| | live_like (57 days) | strict |
+|---|---|---|
+| vs no correction | −0.020 [−0.048, +0.006] (−0.041) | −0.019 [−0.047, +0.008] (−0.025), 88 days |
+| vs M0 | −0.016 [−0.027, −0.005] (−0.038) | −0.009 [−0.023, +0.004] (−0.017), 88 days |
+| nested over t | −0.020 [−0.040, −0.004] (−0.034) | −0.008 [−0.022, +0.005] (−0.024), 57 days |
+| nested over regime | −0.008 [−0.019, +0.003] (−0.009) | −0.016 [−0.032, −0.004] (−0.017), 57 days |
+
+The strict nested comparisons cover 57 days rather than 88 because `score.compare` uses the days common to all of its
+baselines.
+
+On all scored days the picture is the same: live_like 61 days, trend7 vs none −0.021 and vs M0 −0.012; strict 92
+days, −0.024 and −0.011.
+
+By regime:
+- ICON: vs M0 −0.013 (live_like, 41 days) and −0.014 (strict, 72 days).
+- IFS (19 days): −0.011 and −0.002.
+
+The sign agrees in both regimes, and in both it is negative.
+
+The competitor `dgas7` (CF-FUEL) scores, without the outlier days:
+- live_like: +0.024 [−0.005, +0.050] vs none, +0.027 vs M0, nested over t −0.004, nested over regime −0.002;
+- strict: +0.016 vs none, +0.026 vs M0, nested over t +0.017, nested over regime −0.005.
+
+Its only interval above 0 is vs M0 in the IFS regime (+0.07 to +0.11 on 19 days), and that does not survive the
+nested baselines. `trend7 + dgas7` is no better than `dgas7` alone. All three diagnostic targets agree: on the
+RL-adjusted target at 0.25 and 0.11, trend7 vs M0 lies between −0.019 and −0.011 in every subset.
+
+**Verdict under the registered rule:** null. Not one criterion is met, and the point estimates are negative against
+every comparator in both modes. The post-hoc correlation of −0.44 on 26 days does not carry over to 89–120 days.
+CF-DECOMP's lead is closed. The 7-day trend goes on the abandon list. `dgas7` is CF-FUEL's to report, and here it does
+not beat the slow baselines either.
+
 ## Results to abandon
 
 - Continuous intraday as a D-1 revision signal. It is not gate-available from public aggregates.
+- CF-MARKETS-001, the 7-day DE price trend: null on the registered test in both panel modes (above).
 - Neighbour spread levels and spread changes as level predictors. They are worse than M0 on every subset and target
   tried, and with four regressors they overfit at this sample size. I won't retest them on the longer span except as
   a single summary spread, if at all.

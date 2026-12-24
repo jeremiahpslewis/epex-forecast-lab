@@ -45,6 +45,10 @@ def gas_features(days):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--panel-dir", default="/home/user/epex-forecast-data")
+    ap.add_argument("--part", default="both", help="flat | nested | both (chunks for the 20-minute rule)")
+    ap.add_argument("--targets", default="deployable,rl0.25,rl0.11")
+    ap.add_argument("--nested-subsets", default="all,no_outliers"); ap.add_argument("--sets", default="trend7,dgas7,trend7+dgas7")
+    ap.add_argument("--lags", default="lag0,lag+1d")
     ap.add_argument("--mode", default="live_like", help="live_like (headline) | strict (robustness)")
     a = ap.parse_args()
     P = load_panel(a.panel_dir, a.mode)
@@ -58,8 +62,9 @@ def main():
     subsets = {"all": days, "no_outliers": [d for d in days if d not in OUTLIERS],
                "icon": [d for d in days if d <= dt.date(2026, 12, 2)], "ifs": [d for d in days if d >= dt.date(2026, 12, 4)]}
     targets = {"deployable": None, "rl0.25": RP.rl_offset(P, blend=blend), "rl0.11": RP.rl_offset(P, blend=blend, sens=0.11)}
+    targets = {k: v for k, v in targets.items() if k in a.targets.split(",")}
     rows = {}
-    for tn, tgt in targets.items():
+    for tn, tgt in (targets.items() if a.part in ("flat", "both") else []):
         for sn, sd in subsets.items():
             for fn, F in sets.items():
                 for tag, FF in (("lag0", F), ("lag+1d", S.fragile(F))):
@@ -72,15 +77,22 @@ def main():
                                                    mae_cand=round(s["mae_cand"], 3), vs_none=C.fmt(s["gain_vs_none"]),
                                                    vs_m0=C.fmt(s["gain_vs_m0"]), m0_vs_none=C.fmt(s["m0_vs_none"]))
     pd.set_option("display.width", 250)
-    print(pd.DataFrame(rows).T.to_string())
+    if rows:
+        print(pd.DataFrame(rows).T.to_string())
+    if a.part == "flat":
+        return
     # Amendment 1 (DECOMP.md section 4 slow-baseline rule): nested increments over a day index t and a regime dummy.
     M = load_manifest(a.panel_dir, a.mode)
     regime = 1 - M["icon_share_DE"]
     regime.index = pd.Index([d if isinstance(d, dt.date) else pd.Timestamp(d).date() for d in regime.index])
     for tn, tgt in targets.items():
-        for sn in ("all", "no_outliers"):
+        for sn in a.nested_subsets.split(","):
             for fn, F in sets.items():
+                if fn not in a.sets.split(","):
+                    continue
                 for tag, FF in (("lag0", F), ("lag+1d", S.fragile(F))):
+                    if tag not in a.lags.split(","):
+                        continue
                     try:
                         o = S.compare(P, FF, baselines=("t", "regime"), regime=regime, blend=blend,
                                       min_train=MIN_TRAIN, target=tgt, days=subsets[sn])
