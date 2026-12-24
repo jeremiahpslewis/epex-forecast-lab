@@ -240,9 +240,16 @@ residual-load inputs, which removes a known +2.8 GW RL shift.
 **The strongest argument against it:** the measured MAE effect of the mismatch is close to zero, so this is
 housekeeping with low priority for MAE. The December level error is mostly elsewhere.
 
-The Open-Meteo HTTP API could not be checked on 12-23, because the quota was spent (429). A single check is scheduled
-after 01:30 UTC, outside CF-PANEL's window. opendata.dwd.de is reachable; `/weather/nwp/icon-d2/grib/` returns 404, and
-the models now sit under `/weather/nwp/v1/m/`.
+The Open-Meteo HTTP API was checked once, at 2026-12-24 01:41 UTC, with a single `/v1/forecast` request for Berlin
+(52.5, 13.4), 100 m and 120 m wind, models icon_d2, icon_eu and ecmwf_ifs025, over 3 days. It answered HTTP 200 (the
+per-minute rate-limit headers showed about 598 of 600 remaining). ICON-D2 returned 49 hourly values,
+24-12 00:00..26-12 00:00, which fits a 00Z run of 12-24; ICON-EU and IFS returned all 72 hours. The ICON values differ
+from IFS (120 m at +0/+24/+48 h: D2 34.0/20.7/18.4, EU 36.0/26.7/21.1, IFS 34.3/24.0/17.8 km/h), so the API is serving
+current ICON rather than a fallback. Only the S3 regular-grid datasets stopped at 11-30; the API still has ICON.
+This adds a fourth option: read ICON from the HTTP API in the live reader. The single request does not show whether the
+API's daily quota, which ran out on 12-23, would cover nightly serving for every point, or whether it gives matching
+vintages for training. I have not costed that option, and the recommendation in this section is unchanged. opendata.dwd.de is
+reachable; `/weather/nwp/icon-d2/grib/` returns 404, and the models now sit under `/weather/nwp/v1/m/`.
 
 ## 6. Status, reported separately
 
