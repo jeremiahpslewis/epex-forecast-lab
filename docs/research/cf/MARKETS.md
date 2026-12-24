@@ -165,6 +165,15 @@ that is a new spec, not this one.
   - The success rule adds: the nested gain over **both** t and regime has a 90 % interval above 0. trend7 is itself a
     trend proxy, so a gain that only beats M0 counts as null.
   - The scorer's constant-feature fix (slope 0) is in the harness used.
+- **Decision on the span (2026-12-24, written before any run on a panel longer than 30 days):** CF-MARKETS-001 is
+  scored once, on the full span including the API days (D = 08-25..12-22, or as far as the panel then reaches). It is
+  not run on the interim 89-day strict span (09-25..12-22). The registered span is 08-25..11-22, so a run on 89 days
+  followed by a second run on the full span would be two looks at one test.
+  - To keep the test clean I also defer every other market-feature run on panels longer than 30 days until
+    CF-MARKETS-001 has run. `dlvl` and `move` are correlated with the trend, so scoring them first would be a partial
+    look at it.
+  - The order on the full span: (1) score_trend7.py with live_like (if it covers the span) and strict; (2) the
+    exploratory market table with nested t / regime baselines; (3) the window-shape test.
 - **Smoke test:** run on the 30-day panel, where it scores 1–2 days at min_train 28. That only checks that the code
   runs. The numbers were not read beyond the day counts.
 
