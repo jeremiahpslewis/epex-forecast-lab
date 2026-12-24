@@ -76,3 +76,31 @@ def build(alpha_blend: pd.Series, fmean_blend: pd.Series, lag=0, holidays=()):
         r["wd_change"] = float(day_type(D, holidays) != day_type(D - pd.Timedelta(days=1), holidays))
         rows[D] = r
     return pd.DataFrame(rows).T.astype(float)
+
+
+def build_shape(P, blend="champion.blend", lag=0):
+    """Per-window shape surprise for D (gate-available): for each window w of decomp.WINDOWS,
+         shp_w = (DA_{D-1-lag, w} - mean DA_{D-1-lag}) - (F_{D,w} - mean F_D)
+    i.e. how far our forecast's intraday shape for D departs from the last cleared shape. Columns shp_<w>."""
+    sys_path_decomp()
+    import decomp as C
+    de = load_zone("DE-LU").tz_convert(BER)
+    dl = pd.DataFrame({"p": de.values, "d": de.index.date, "h": de.index.hour + de.index.minute / 60})
+    dl["w"] = C.window_of(dl["h"]).values
+    da_w = dl.groupby(["d", "w"])["p"].mean().unstack() .sub(dl.groupby("d")["p"].mean(), axis=0)
+    f = P[blend]; w = C.window_of(P["hour_local"])
+    fw = pd.DataFrame({"f": f.values, "w": w.values, "d": P.index.get_level_values(0)})
+    f_w = fw.groupby(["d", "w"])["f"].mean().unstack().sub(fw.groupby("d")["f"].mean(), axis=0)
+    out = {}
+    for D in f_w.index:
+        k = D - pd.Timedelta(days=1 + lag)
+        if k in da_w.index:
+            out[D] = (da_w.loc[k] - f_w.loc[D]).add_prefix("shp_")
+    return pd.DataFrame(out).T.astype(float)
+
+
+def sys_path_decomp():
+    import sys
+    p = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "decomp"))
+    if p not in sys.path:
+        sys.path.insert(0, p)

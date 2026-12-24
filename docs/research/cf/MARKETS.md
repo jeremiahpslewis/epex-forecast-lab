@@ -1,9 +1,29 @@
 # CF-MARKETS: gate-available predictors of the common error from cleared auctions and neighbouring markets
 
-Status 2026-12-23: sources mapped, backfill done in scratch, and a preliminary live-day check. The panel test is waiting
-for CF-PANEL's backtest panel and CF-DECOMP's scorer. Code: `lab/research/cf/markets/`. No prices are in this
-repository. All price series and errors stay in the session scratch.
+**Status 2026-12-24: final.** On the long panel (live_like D = 09-25..12-22, 89 days; strict D = 08-25..12-22,
+120 days) no gate-available market signal improves the blend's MAE. The question was whether D-1's cleared day-ahead
+prices, their levels, changes and trends, neighbour spreads, the Nordic level, the day-type change, or the gap between
+D-1's cleared shape and our forecast shape add anything. None does, either beyond the intercept-only own bias (M0) or
+beyond the slow baselines (day index t, weather regime).
 
+- **Pre-registered test.** The one pre-registered test (CF-MARKETS-001, the 7-day price trend) is null on every
+  criterion in both panel modes.
+- **Exploratory features.** Every exploratory increment over M0, t or regime lies between −0.05 and +0.004 ct/kWh.
+- **Shape.** The best in-sample rank correlation of a shape feature with the window shape error is 0.35, below the
+  ρ ≥ 0.5 bar.
+- **Intraday auctions.** IDA1/IDA2 for D-1 would be gate-available but have no reachable source here (ENTSO-E needs a
+  key). That is the one market-side source left untested.
+
+Status by layer:
+- Mathematical verification: all scores come from CF-DECOMP's harness (`score.walk_forward` / `score.compare`) on
+  CF-PANEL's panels.
+- Correspondence with the intended model: every feature uses DA prices for days ≤ D-1, published by D-2 14:00 Berlin
+  (evidence below).
+- Economic significance: none found.
+- Publication relevance: a negative result, that the shared level error is not in the cleared auctions.
+
+Code: `lab/research/cf/markets/`. No prices are in this repository; all price series and errors stay in the session
+scratch.
 ## Gate and what is known at it
 
 The forecast for D is issued before D-1 00:00 Europe/Berlin. The following are known at that gate:
@@ -222,10 +242,51 @@ every comparator in both modes. The post-hoc correlation of −0.44 on 26 days d
 CF-DECOMP's lead is closed. The 7-day trend goes on the abandon list. `dgas7` is CF-FUEL's to report, and here it does
 not beat the slow baselines either.
 
+## Long panel, exploratory (after CF-MARKETS-001; not pre-registered)
+
+The runs are `score_markets_nested.py` and `score_shape.py`, on the deployable score without 12-03..12-06, with
+min_train 28 and an expanding window. Positive means better, and intervals are 90 % block bootstrap.
+
+Level features, `score.compare` increments at lag 0 (lag+1d in brackets):
+
+| feature | live_like vs M0 | nested t | nested regime | strict vs M0 | nested t | nested regime |
+|---|---|---|---|---|---|---|
+| move | −0.017 (−0.011) | −0.018 (−0.008) | −0.010 (−0.004) | −0.017 (−0.007) | −0.016 (−0.011) | −0.022 (−0.002) |
+| lvl1 | −0.019 (−0.024) | −0.028 (−0.046) | −0.014 (−0.013) | −0.006 (−0.012) | −0.006 (−0.037) | −0.013 (−0.018) |
+| dlvl | −0.007 (−0.013) | −0.007 (−0.008) | −0.003 (−0.004) | +0.004 (−0.011) | −0.002 (−0.008) | +0.001 (−0.013) |
+| nordic | −0.010 (−0.020) | −0.020 (−0.036) | −0.013 (−0.019) | −0.003 (−0.001) | −0.009 (−0.019) | −0.013 (−0.022) |
+| wd_change | −0.011 (−0.006) | −0.012 (−0.004) | −0.005 (−0.003) | −0.007 (−0.005) | −0.007 (−0.004) | −0.013 (−0.005) |
+
+The largest is dlvl in strict at +0.004 [−0.011, +0.020], and it turns negative one day later. Neighbour spreads were
+not rerun because they are on the abandon list.
+
+Shape (`form='window'`):
+- **Feature:** `shp_w` = (DA_{D-1,w} − mean DA_{D-1}) − (F_{D,w} − mean F_D) for the five windows of A, with one LAD
+  per window on all five.
+- **Against no correction:** live_like −0.074 [−0.132, −0.016], strict −0.079 [−0.118, −0.040].
+- **Against the window-form M0 (a rolling shape bias):** −0.065 and −0.064, with the same signs one day later.
+- **Overfitting check:** five regressors per window overfit, so I checked the signal itself as an in-sample upper
+  bound. The Spearman correlation of `shp_w` with the window shape error β_{d,w} (window median error minus the daily
+  median) is −0.24 / +0.02 / +0.04 / −0.35 / −0.07 (live_like, 85 days) and −0.20 / +0.10 / −0.04 / −0.23 / −0.10
+  (strict, 116 days), for 00-06 / 06-10 / 10-16 / 16-21 / 21-24.
+- **Reading:** the sign means the actual shape leans towards yesterday's cleared shape where our forecast departs from
+  it, but no window reaches the ρ ≥ 0.5 bar. A restricted own-window model for 16-21 is not worth a spec, at about
+  +0.02 of that window's share by CF-DECOMP's curve.
+
 ## Results to abandon
 
 - Continuous intraday as a D-1 revision signal. It is not gate-available from public aggregates.
+- D-1 level, its change, the forecast's move from it, the Nordic level and the day-type change as level corrections:
+  null on the long panel against M0, t and regime, in both panel modes.
+- The D-1 cleared shape against the forecast shape: below the bar (max |ρ| 0.35).
 - CF-MARKETS-001, the 7-day DE price trend: null on the registered test in both panel modes (above).
 - Neighbour spread levels and spread changes as level predictors. They are worse than M0 on every subset and target
   tried, and with four regressors they overfit at this sample size. I won't retest them on the longer span except as
   a single summary spread, if at all.
+
+## What is left open
+
+- IDA1/IDA2 prices for D-1, the market's own post-DA revision, cleared at 15:00 and 22:00 CET on D-2, before the
+  gate. They need an ENTSO-E key with the proxy injecting it for web-api.tp.entsoe.eu; that is the owner's decision,
+  already with the coordinator. Given everything above, the prior is low. An IDA−DA spread for D-1 measures a revision
+  of D-1, and the blend's D-1 error itself does not predict D's level beyond the slow baselines (CF-DECOMP §8).
