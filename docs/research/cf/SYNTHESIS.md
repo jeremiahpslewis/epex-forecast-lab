@@ -1,4 +1,4 @@
-# CF synthesis: how much of the common daily level error is gate-available
+# CF synthesis: how much of the common daily level error is gate-available (final)
 
 CF-DECOMP, 2026-12-24. Every number below is a backtest on the CF-PANEL replay panels, read post hoc, except
 CF-MARKETS-001 and H-FUEL-1, which were pre-registered and are null. Sources: DECOMP.md (§ references below),
@@ -59,15 +59,30 @@ break seen after the fact. A forward analogue would have to detect breaks from d
 own-bias tracking (rolling M0, own lag 1) is that analogue, and on these days it recovers at most a third of the step,
 with intervals that include 0.
 
-**CF-MARKETS exploratory table and window-shape test:** pending CF-MARKETS' final doc. They will be added here. None of
-those features is pre-registered, so they can only be leads for a forward spec.
+**CF-MARKETS exploratory features** (MARKETS.md, "Long panel, exploratory"; not pre-registered; excl.; both panel
+modes; at lag 0 and one day later). These are D−1's level (`lvl1`), its change (`dlvl`), the forecast's move from
+it (`move`), the Nordic level (`nordic`) and the day-type change (`wd_change`). Every increment over M0, over t and
+over regime lies between −0.046 and +0.004. The largest is `dlvl` in strict at +0.004 [−0.011, +0.020], which turns
+negative one day later.
+
+**The window-shape test** compares D−1's cleared window shape with the forecast's shape, scored against β rather
+than α:
+- −0.074 (live_like) and −0.079 (strict) against no correction;
+- −0.065 against the window-form M0.
+
+As an in-sample upper bound, the best Spearman correlation with β_{d,w} is −0.35, in the 16-21 window, below the
+ρ ≥ 0.5 bar. So the gate-available market information tested reaches neither α nor β.
+
+**Untested:** the intraday auctions IDA1/IDA2 for D−1, which clear at 15:00 and 22:00 CET on D−2, before the gate.
+They need an ENTSO-E key for web-api.tp.entsoe.eu, which is the owner's decision. The prior is low. An IDA−DA spread
+measures a revision of D−1, and the blend's own D−1 error does not predict D's level beyond the slow baselines.
 
 ## 3. The realistic gate-available share
 
 The best gate-available result is own-error tracking at +0.02 to +0.05 over no correction, with intervals that include
 0. That is **0–10 % of the +0.48 bound** (point estimate about 5–10 %, lower end 0). Every external feature tested
-(fuel, carbon, the 7-day price trend, and in the live record neighbour spreads) adds nothing over M0 or over the slow
-baselines.
+(fuel, carbon, the 7-day price trend, D−1 level, change and move, Nordic level, day type, neighbour spreads, and the
+D−1 cleared shape for β) adds nothing over M0 or over the slow baselines.
 
 The partial-information curve (§11) explains why this is the expected outcome. Net of M0, with the bound at +0.577 on
 the scored days, a predictor with correlation ρ to the residual daily level gains:
@@ -131,6 +146,8 @@ There is one option worth the owner's decision, not a recommendation:
 - Fuel and carbon features as level predictors: H-FUEL-1 null, closed (FUEL.md, §10).
 - CF-MARKETS-001, the 7-day DE price trend: pre-registered null, reproduced independently (MARKETS.md, §2 here).
 - Neighbour spread levels and changes: worse than M0 everywhere tried (MARKETS.md).
+- D−1 level, its change, the forecast's move from it, Nordic level and day-type change as level corrections, and the D−1
+  cleared shape as a β correction: exploratory nulls on the long panel (MARKETS.md).
 - Frame B's transfer assumption, IFS ≈ +0.7 in December: rejected by the native ICON rerun, which gives +0.31 (§3).
 - The f42a776 double-counting claim: withdrawn (§3).
 - The ~0.75 bound as the programme's target: it is a 14-day December figure. Over 85–116 days the bound is about 0.48.
