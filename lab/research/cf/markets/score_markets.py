@@ -55,7 +55,7 @@ def main():
     elif a.panel == "panel":
         sys.path.insert(0, os.path.join(HERE, "..", "panel"))
         from load_panel import load_panel
-        P = load_panel(os.environ.get("EPEX_DATA_DIR", "/home/user/epex-forecast-data"))
+        P = load_panel(os.environ.get("EPEX_DATA_DIR", "/home/user/epex-forecast-data"), os.environ.get("CF_PANEL_MODE", "live_like"))
     else:
         P = pd.read_parquet(a.panel)
     X = features_for(P, a.blend)          # features always from the issued (gate-available) forecast

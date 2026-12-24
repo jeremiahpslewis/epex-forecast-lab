@@ -11,7 +11,7 @@ Fixed before the long panel (D = 08-25..11-22) was seen. Nothing here may be tun
 Amendment 1 (2026-12-23, before the long panel): every set is also scored with score.compare against the slow
 baselines t (day index) and regime (1 - icon_share_DE); headline gain_nested_<B> = MAE(B) - MAE(X+B); the regime
 comparison is read on the subset without 12-03..12-06. Prints aggregates only.
-usage: python score_trend7.py [--panel-dir /home/user/epex-forecast-data]
+usage: python score_trend7.py [--panel-dir /home/user/epex-forecast-data] [--mode live_like|strict]  (report live_like first)
 """
 import argparse
 import datetime as dt
@@ -45,8 +45,10 @@ def gas_features(days):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--panel-dir", default="/home/user/epex-forecast-data")
+    ap.add_argument("--mode", default="live_like", help="live_like (headline) | strict (robustness)")
     a = ap.parse_args()
-    P = load_panel(a.panel_dir)
+    P = load_panel(a.panel_dir, a.mode)
+    print(f'panel mode {a.mode}')
     blend = C.BLEND
     e = P[blend] - P["actual"]
     X = build(e.groupby(level=0).median(), P[blend].groupby(level=0).mean(), lag=0)[["trend7"]]
@@ -72,7 +74,7 @@ def main():
     pd.set_option("display.width", 250)
     print(pd.DataFrame(rows).T.to_string())
     # Amendment 1 (DECOMP.md section 4 slow-baseline rule): nested increments over a day index t and a regime dummy.
-    M = load_manifest(a.panel_dir)
+    M = load_manifest(a.panel_dir, a.mode)
     regime = 1 - M["icon_share_DE"]
     regime.index = pd.Index([d if isinstance(d, dt.date) else pd.Timestamp(d).date() for d in regime.index])
     for tn, tgt in targets.items():

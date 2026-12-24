@@ -148,7 +148,7 @@ that is a new spec, not this one.
 - **Targets:** the deployable score on P, plus the RL-adjusted target as a diagnostic at sens 0.25 and 0.11
   (`run_panel.rl_offset`, post-gate TSO figures).
 - **Subsets reported:** all scored days; without 12-03..12-06; ICON regime (D ≤ 12-02); IFS regime (D ≥ 12-04).
-- **Script:** `lab/research/cf/markets/score_trend7.py`, run once on the panel that contains 08-25..11-22.
+- **Script:** `lab/research/cf/markets/score_trend7.py`, run once on the panel that contains 08-25..11-22, in both panel modes, with live_like reported first as the headline and strict as the robustness check (coordinator, 12-24; `--mode`). This is a reporting change, not a change to the test.
 - **Success:**
   - The deployable gain vs no correction **and** vs M0 has a 90 % block-bootstrap interval above 0, on all scored days
     and without the outlier days.
