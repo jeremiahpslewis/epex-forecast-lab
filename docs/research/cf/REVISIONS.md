@@ -225,6 +225,50 @@ Reading:
 
 The deployable score in this area remains P; the RL-adjusted targets at sensitivity 0.25 and 0.11 were not used here.
 
+## 4d. 89-day strict panel, 09-25..12-22 (2026-12-24, backtest replay, strict vintages)
+
+Data main e1530cc, loader at lab b144f51. There are 69 ICON days (DE ICON share 1), 19 IFS days and 12-03 (mixed,
+outlier). Intervals are an iid day bootstrap. Scripts: `lab/research/cf/revisions/panel_regimes89.py`, plus a paired
+MAE difference computed inline from the same panel.
+
+Champion, forecast minus TSO, GW (base booster set):
+
+| window | n | wind | load | RL (trees) | alpha ct/kWh | MAE |
+|---|---|---|---|---|---|---|
+| ICON 09-25..10-31 | 37 | +0.89 [+0.06, +1.74] | +0.00 | −1.09 [−2.01, −0.09] | −0.44 | 1.80 |
+| ICON 11-01..12-02 | 32 | +1.02 [+0.22, +1.90] | −0.62 | −1.73 [−2.48, −0.99] | −0.60 | 2.00 |
+| ICON all | 69 | +0.95 [+0.37, +1.58] | −0.29 | −1.39 [−1.99, −0.77] | −0.51 | 1.90 |
+| IFS without 12-03..12-06 | 16 | −0.90 [−1.94, +0.22] | +0.55 | +1.27 [+0.06, +2.51] | +1.32 | 2.18 |
+| IFS all | 19 | −0.65 | +0.34 | +0.77 | +1.36 | 2.31 |
+
+- **Wind bias by regime:** on the long baseline, ICON-regime wind bias is +0.95 GW, smaller than the +2.3 GW in the
+  10-day window of §4c and stable across the two halves. The regime shift in wind is therefore about −1.85 GW on the
+  panel, below the controlled −2.9 GW (§2, §4).
+- **Bias magnitude:** the two regimes have roughly equal and opposite bias, and their mean absolute daily wind error
+  is about equal (1.87 vs 1.99 GW). The ICON-trained boosters running on IFS are no worse for wind in absolute terms
+  than on ICON. That is what §4c suggested, and it now holds on 69 days.
+- **Price level:** alpha moves from −0.5 to +1.3. As in §4c, season and holiday load are confounded with the switch.
+
+**`matchedifs` loses its gain in the IFS regime.** Paired daily blend MAE differences:
+
+| | ICON (69) | IFS (19) | IFS without 12-03..12-06 (16) |
+|---|---|---|---|
+| matchedifs − matched | −0.053 [−0.076, −0.030] | +0.061 [+0.006, +0.143] | +0.065 [+0.002, +0.156] |
+| matchedifs − champion | −0.093 [−0.137, −0.052] | +0.047 [−0.060, +0.191] | +0.053 [−0.075, +0.224] |
+| matched − champion | −0.040 [−0.085, +0.005] | −0.014 | −0.012 |
+
+- **Gain on ICON days:** the IFS-feature gain is clear (`matchedifs` vs `matched` is a paired comparison within day,
+  so the gain is net of season).
+- **Reversal on IFS days:** the gain reverses, and the interval just excludes zero. A likely mechanism is that five of
+  matchedifs' 15 features are ICON-minus-IFS spreads, and its "ICON side" is the store weather. In the IFS-only regime
+  that side is IFS too, so the spreads collapse to about zero (or to the power-law 120 m − 100 m difference), which is
+  outside anything seen in training. I have not checked this against the served feature values. Season remains a
+  rival explanation, but it would have to act on the IFS features specifically.
+- **Bearing on §5:** this is the first evidence that the regime costs MAE, and it costs it in the shadow rather than
+  the champion. It favours (a) (serve ICON again) over (b): (b) retrains the boosters on IFS only and has no ICON
+  side, while (a) restores the input `matchedifs` was designed around. Judged live in the IFS regime, `matchedifs`
+  is being evaluated on a degenerate input.
+
 ## 5. Fix options at source, for the owner (effort and risk)
 
 None of the three has a demonstrated MAE gain (§4, §4b). The case for each is train/serve consistency of the
