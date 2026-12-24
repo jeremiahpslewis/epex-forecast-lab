@@ -119,6 +119,14 @@ def one_day(d: date, members, vint: dict, commit: str, mode: str = "strict", mix
         idx = pd.DatetimeIndex(pd.to_datetime(raw, unit="us" if abs(int(raw[0])) < 10**17 else "ns", utc=True))
         assert len(idx) == len(D) and (idx == D).all(), f"{fn}: index != local day"
         meta = json.loads(str(z["meta"]))
+        ifs = meta.get("ifs") or {}
+        if m == "matchedifs" and ifs.get("hours") and ifs.get("fallback_hours", 0) >= ifs["hours"]:
+            # no IFS run for any hour of D (IFS archive starts 2026-08-29): matchedifs without its IFS features is
+            # not the member; recorded as missing, not published (coordinator, 2026-12-24)
+            man["missing_members"].append(m)
+            man.setdefault("missing_reasons", {})[m] = (f"no IFS run for any of D's {ifs['hours']} hours "
+                                                        f"(fallback_hours {ifs['fallback_hours']}; IFS archive starts 2026-08-29)")
+            continue
         df = base.copy()
         if m == "upstream":
             df["blend"] = np.round(z["upstream"].astype(float), 4)
