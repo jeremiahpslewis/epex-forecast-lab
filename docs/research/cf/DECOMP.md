@@ -460,8 +460,19 @@ first and its spread features are degenerate later. "Excl." again leaves out 12-
 | ACF of α\*, lag 1 | +0.23 | +0.17 | +0.24 |
 | member level-error correlation | 0.73, 0.79, 0.80 | 0.72, 0.82, 0.88 | 0.74, 0.79, 0.79 |
 
-On the API days the level part is smaller than the window shape part. The A/B source check CF-PANEL is preparing
-(champion 09-25..10-08, API against S3) will show whether that comes from the weather source or the season.
+On the API days the level part is smaller than the window shape part.
+
+CF-PANEL's source check (PANEL.md) settles whether that comes from the weather source. The champion was run on
+09-25..10-07, 13 days, with API vintages in place of S3:
+
+| | value |
+|---|---|
+| shift in α\* | −0.045 (sd 0.17) |
+| correlation of the daily α\* series | 0.987 |
+| share of var(α\*) | 2.7 % |
+
+The weather source is therefore not what makes the level part smaller on the API days; the season is the more likely
+cause. API and S3 days are pooled without a source dummy, which resolves the source to about ±0.1.
 
 Walk-forward at `min_train = 28`, excl., on 70 common scored days (09-26..12-22). The API span alone is too short.
 
