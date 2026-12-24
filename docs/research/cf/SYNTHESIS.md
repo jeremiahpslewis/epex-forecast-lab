@@ -27,7 +27,7 @@ figure is the headline.
 ## 2. What is available at the gate
 
 The gate is D−1 00:00 Berlin. α of D−1 and of every earlier day is known at the gate, because D−1's day-ahead cleared
-at about 12:45 on D−2 (§2). Every feature below has a documented publication time before the gate.
+by about 13:40 Berlin on D−2 (Nord Pool updatedAt 13:01–13:37, MARKETS.md; DECOMP §2). Every feature below has a documented publication time before the gate.
 
 All rows are walk-forward with `min_train = 28`, expanding window and daily refit, on the live-like panel, excl.
 (39 scored days, 10-27..12-22, §11), unless stated otherwise.

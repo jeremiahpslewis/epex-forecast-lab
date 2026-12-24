@@ -29,7 +29,7 @@ additive, so the order α → β is a convention.
 
 ## 2. Gate availability of the blend's own past errors (correction to the brief)
 
-The forecast for D−1 was issued at D−2 00:00, and D−1's DE day-ahead prices clear on D−2 at about 12:45 CET (SDAC). The
+The forecast for D−1 was issued at D−2 00:00, and D−1's DE day-ahead prices are published on D−2 by about 13:40 Berlin (SDAC; Nord Pool updatedAt 13:01–13:37, MARKETS.md). The
 champion's own snapshot for D already holds DE prices through D−1 23:45 (`docs/results/BIAS_DIAG_2026-12.md` §7;
 `docs/DESIGN.md` §1a "Timing"). So **the full realised error of D−1, and of every earlier day, is gate-known for D.**
 α_{D−1} is gate-known, not partly known.
