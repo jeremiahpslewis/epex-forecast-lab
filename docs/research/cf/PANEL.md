@@ -207,8 +207,8 @@ That fits the model mix: in the ICON era live_like takes ICON-D2 for 71–88% of
 the gate, while the strict rule (run out by gate − 6 h, at 24·k h before the valid time) leaves ICON-D2 at about 25% and
 falls to ICON-EU; in December both read the same IFS runs. Live_like is 6% better in MAE on every member.
 
-For the decomposition this matters in two ways. The mode moves alpha_d by 0.54–0.68 sd from day to day, comparable to
-the API/S3 source noise times two, so the day effects are mode-dependent in the ICON era. And it shifts the mean of
+For the decomposition this matters in two ways. The day-to-day change in alpha_d between modes has an sd of 0.54–0.68, about three to four times the API/S3
+source effect (0.17), so the day effects are mode-dependent in the ICON era. And it shifts the mean of
 alpha by +0.15 to +0.24 for the three lab members (t ≈ 1.8 champion, 3.1 matched, 2.8 matchedifs on 59 days, treating
 days as independent) but not for upstream. The live_like panel is the better stand-in for what live would have done
 before December; the strict panel understates how fresh the live weather was. Neither has a live benchmark for these
