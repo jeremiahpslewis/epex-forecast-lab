@@ -41,7 +41,7 @@ cut at gas day D-1); it is not built yet.
   D, so the member would be matched with NaN IFS features. Those days list it in `missing_members` with a
   `missing_reasons` entry. On 08-31 to late September it trains on days to weeks of IFS history only; treat it as
   weaker there.
-- Current span: strict 2026-08-25..12-22 (120 days; matchedifs 114); live_like 2026-11-23..12-22 (09-25..11-22 in progress).
+- Current span: strict 2026-08-25..12-22 (120 days; matchedifs 114); live_like 2026-09-25..12-22 (89 days).
 
 ## Does the switch of weather source on 2026-09-25 move the error? (API vs S3 overlap)
 
@@ -189,6 +189,30 @@ candidates are the S3 data/ rolling read live uses against the data_run read of 
 the training archive copies. The decomposition shares hardly move between the three, so for share-type statements the
 strict panel is already a fair proxy; for levels (how large alpha is) live_like is the closer one. The same limits as
 above: 11–12 December days, all IFS-only.
+
+### Live-like in the ICON era (2026-09-25..11-22, 59 days)
+
+There is no live forecast to compare with here, so this is strict against live_like only, mean over days, ct/kWh;
+d_alpha is the live_like minus strict daily mean error (scratch npz, both modes):
+
+| member | MAE strict | MAE live_like | mean abs(live_like − strict) | d_alpha mean (sd) | live_like better (days of 59) |
+|---|---|---|---|---|---|
+| champion | 1.872 | 1.761 | 0.719 | +0.146 (0.622) | 37 |
+| matched | 1.846 | 1.733 | 0.713 | +0.239 (0.589) | 38 |
+| matchedifs | 1.793 | 1.709 | 0.651 | +0.196 (0.537) | 37 |
+| upstream | 2.749 | 2.595 | 1.040 | −0.071 (0.684) | 35 |
+
+The two modes differ about three times as much here as in December (0.72 against 0.22–0.48 ct/kWh on the champion).
+That fits the model mix: in the ICON era live_like takes ICON-D2 for 71–88% of D's hours from the freshest run out by
+the gate, while the strict rule (run out by gate − 6 h, at 24·k h before the valid time) leaves ICON-D2 at about 25% and
+falls to ICON-EU; in December both read the same IFS runs. Live_like is 6% better in MAE on every member.
+
+For the decomposition this matters in two ways. The mode moves alpha_d by 0.54–0.68 sd from day to day, comparable to
+the API/S3 source noise times two, so the day effects are mode-dependent in the ICON era. And it shifts the mean of
+alpha by +0.15 to +0.24 for the three lab members (t ≈ 1.8 champion, 3.1 matched, 2.8 matchedifs on 59 days, treating
+days as independent) but not for upstream. The live_like panel is the better stand-in for what live would have done
+before December; the strict panel understates how fresh the live weather was. Neither has a live benchmark for these
+days, so "closer to live" is an inference from the December check, not a measurement.
 
 ## Known gaps
 
