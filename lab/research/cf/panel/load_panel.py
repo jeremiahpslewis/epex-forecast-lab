@@ -84,7 +84,27 @@ def _fetch_prices(first: date, last: date) -> pd.Series:
     s = s[~s.index.duplicated(keep="last")]
     # hourly-resolution periods (before the 15-minute auction) are expanded to quarter hours
     full = pd.date_range(s.index.min(), s.index.max() + pd.Timedelta(minutes=45), freq="15min")
-    return s.reindex(full).ffill(limit=3)
+    s = s.reindex(full).ffill(limit=3)
+    return s[(s.index >= day_index(first)[0]) & (s.index <= day_index(last)[-1])]   # no fill past the requested days
+
+
+def _local_store_prices(first: date, last: date) -> pd.Series | None:
+    """fallback when energy-charts is down: the lab's own DE-LU price store in scratch (the same energy-charts series,
+    ct/kWh, written by bootstrap_stores.py / the live fetch), if it covers first..last"""
+    sp = os.environ.get("LAB_SP")
+    for fn in ([f"{sp}/live/stores/prices_v3_DE_LU.json.gz", f"{sp}/live_data/prices_v3_DE_LU.json.gz"] if sp else []):
+        if not os.path.exists(fn):
+            continue
+        s = pd.read_json(fn, compression="gzip")["price"].astype(float)
+        if pd.api.types.is_integer_dtype(s.index.dtype):
+            s.index = pd.to_datetime(s.index, unit="ms", utc=True)
+        elif s.index.tz is None:
+            s.index = s.index.tz_localize("UTC")
+        s = s[(s.index >= day_index(first)[0]) & (s.index <= day_index(last)[-1])]
+        if len(s) and s.index.min() <= day_index(first)[0] and s.index.max() >= day_index(last)[-1]:
+            print(f"energy-charts unavailable: prices from the scratch store {fn}", flush=True)
+            return s
+    return None
 
 
 def actual_prices(first: date, last: date, refresh: bool = False) -> pd.Series:
@@ -95,7 +115,12 @@ def actual_prices(first: date, last: date, refresh: bool = False) -> pd.Series:
         c = pd.read_parquet(fn)["price"]
         if c.index.min() <= day_index(lo)[0] and c.index.max() >= day_index(hi)[-1]:
             return c
-    s = _fetch_prices(lo, hi)
+    try:
+        s = _fetch_prices(lo, hi)
+    except Exception:  # noqa: BLE001 - energy-charts down after the retries: the local store, else the error
+        s = _local_store_prices(lo, hi)
+        if s is None:
+            raise
     if os.path.exists(fn):
         s = s.combine_first(pd.read_parquet(fn)["price"])
     s.rename("price").to_frame().to_parquet(fn)
