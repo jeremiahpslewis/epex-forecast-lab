@@ -209,12 +209,14 @@ On the 12 December days the live_like trees differ from live by 0.451 ct/kWh mea
   0.03–0.16.
 
 Reading: the trees component reacts to small pre-gate input differences about as strongly as its whole remaining
-gap to live, and live's per-day weather stores were not archived (the data repo's `inputs/weather` archive ends
-2026-12-06), so the gap cannot be closed further from what is kept. It is not a harness difference. For the
+gap to live. Live's per-day stores are not in either repository (the data repo's `inputs/weather` archive ends
+2026-12-06), so the gap cannot be closed from the repositories. It is not a harness difference: DAILY's control run
+of 12-21 on its kept live snapshot reproduced the live trees to 5e-5. For the
 decomposition: per-QH statements about the trees component alone carry about ±0.5 ct/kWh of replay noise. The blend
-(0.22 to live) and the timestral and market components are robust. If exact replays are wanted later, the nightly run
-would need to keep its fetched weather files (the `s3_file` parquets its input log names). That is a live-pipeline
-change and not made here.
+(0.22 to live) and the timestral and market components are robust. DAILY keeps every issued live snapshot, with the stores
+exactly as the run read them, in its scratch for at least 30 days. An exact replay of a live day (for example, swapping
+the live stores into a panel run to split the trees gap by store) can be requested through the coordinator within that
+window.
 
 Ruled out: that the replay's data_run reads of D's forecast differ from live's rolling read (identical from the gate on).
 
