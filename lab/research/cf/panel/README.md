@@ -43,7 +43,9 @@ T = load_tidy(DATA, components=True)  # long: member, D, qh, time_utc, hour_loca
   S3 run metadata by `model_mix.py`; the S3 frames carry no per-row model tag), gate, cutoff, training windows, the
   weather staging per store, the IFS use of matchedifs, run times and any missing member.
 - Actual DE-LU prices are fetched from energy-charts (the live scorer's source; if it is down after the retries, the
-  loader falls back to the scratch price store `$LAB_SP/live/stores/prices_v3_DE_LU.json.gz`, the same series) into `$LAB_SP/cf_panel/` (or
+  loader falls back to the scratch price store `$LAB_SP/live/stores/prices_v3_DE_LU.json.gz`, the same series, then to
+  SMARD (BNetzA chart_data 4169, used only if it covers every requested quarter hour; it has no 2026-12-20)) into
+  `$LAB_SP/cf_panel/` (or
   `$CF_PANEL_CACHE`) and joined there. They are never written into a repository; the loader refuses a cache directory
   inside one.
 - `naive` (same local quarter hour, D-7; the repeated DST hour takes its first occurrence) is computed by the loader
