@@ -305,8 +305,54 @@ test this properly.
 The perfect residual is worth +0.56. A signal with ρ = 0.3, 0.5 or 0.7 recovers +0.024, +0.094 or +0.241 with
 regression shrinkage, about 4 %, 17 % and 43 %. This repeats the live curve: weak signals are worth almost nothing.
 
+## 7. Live-like panel and the staleness split (30 days, D = 11-23..12-22; data main 305804c; backtest, post hoc)
+
+The live-like panel uses the newest S3 run published before the gate, the same path as live. It is the headline for
+the S3 span, and strict (§6) is the robustness check. Its manifest puts 12 days in ICON (through 12-04) and 18 in IFS.
+
+### 7.1 Decomposition (live-like)
+
+| | all 30 | excluding 12-03..06 (26) | ICON, excluding outliers (10) | IFS, excluding outliers (16) |
+|---|---|---|---|---|
+| blend MAE | 2.765 | 2.053 | 1.900 | 2.148 |
+| perfect α\* | +0.734 [+0.556, +0.912] | **+0.587 [+0.383, +0.787]** | +0.595 [+0.266, +0.922] | +0.582 [+0.461, +0.694] |
+| perfect β (5 windows) alone | +0.291 | +0.325 | | |
+| perfect α\* + β\* | +1.765 | +1.290 | | |
+| shares α / β / rest | 26 / 36 / 38 % | 28 / 33 / 39 % | 31 / 31 / 38 % | 27 / 33 / 40 % |
+| α\* mean (sd) | −0.13 (4.69) | +0.52 (1.84) | −0.89 (1.98) | +1.40 (1.06) |
+| member level-error correlation | | | 0.92, 0.90, 0.89 | 0.41, 0.70, 0.64 |
+| ACF of α\*, lags 1/2/7 | | +0.50 / +0.25 / +0.31 | | |
+
+| own-bias models, excluding outliers | n | gain |
+|---|---|---|
+| M0 expanding | 19 | +0.040 [−0.067, +0.146] |
+| own-error lag 1 + trailing-7 median | 11 IFS days only | +0.242 [+0.153, +0.329] vs none; +0.151 beyond M0 |
+
+The second row is a within-regime result; see §6.4 and the slow-baseline rule in §4.
+
+On the RL-adjusted target, excluding outliers, α_adj is +0.52 (sd 1.51) at 0.25 ct/kWh per GW. M0 against it gains
++0.110 [+0.040, +0.178].
+
+### 7.2 Staleness: strict minus live-like on the same days
+
+| days | n | blend MAE strict → live-like | ΔMAE | α\* mean strict / live-like | mean abs. difference in α\* | correlation of the two α\* series | trees' mean abs. RL error strict → live-like |
+|---|---|---|---|---|---|---|---|
+| all | 30 | 2.770 → 2.765 | +0.005 [−0.087, +0.088] | −0.23 / −0.13 | 0.35 | 1.00 | 2.49 → 1.74 GW |
+| excluding outliers | 26 | 2.125 → 2.053 | **+0.072 [+0.012, +0.128]** | +0.40 / +0.52 | 0.29 | 0.98 | 2.50 → 1.71 GW |
+| ICON, excluding outliers | 10 | 2.038 → 1.900 | +0.137 [+0.041, +0.241] | −1.08 / −0.89 | 0.29 | 0.98 | 2.94 → 1.88 GW |
+| IFS, excluding outliers | 16 | 2.179 → 2.148 | +0.031 [−0.040, +0.105] | +1.32 / +1.40 | 0.29 | 0.92 | 2.22 → 1.61 GW |
+
+**Reading.** Staler weather costs the blend about 0.07 ct/kWh of MAE, and about 0.14 with ICON, and it adds about
+0.8 GW to the trees' absolute RL error. It leaves the common daily level almost unchanged: the two α\* series correlate
+0.92–0.98, and the share of var(α\*_strict) explained by staleness is about 0 (−0.06 to +0.01).
+
+So the common level error is not a weather-staleness effect. Fresher weather fixes the days' RL and shape errors, not
+their level. This agrees with §3 and §6.3: the level error sits in the price mapping, and its sign changes with the
+calendar.
+
 ## Results to abandon (running list)
 
 - *"M0/B0 own-bias tracking is worth about +0.5"* (live record, §3): it does not survive a regime change. On the strict panel across ICON→IFS it gives −0.02 [−0.15, +0.11] (§6.4). Kept only as the null model, not as a candidate.
+- *"The common level error is largely weather staleness"*: not supported. Strict and live-like α\* correlate 0.92–0.98, and staleness explains about 0 of var(α\*) (§7.2). Weather revisions are not a lever for α; they matter for RL and shape.
 - *Frame B's transfer assumption (IFS ≈ +0.7 in December, carried over from the November A/B)*: rejected by the native ICON-EU December reruns, which give +0.31 (§3).
 - *Claim (f42a776): "the IFS switch's contribution to December's α\* is bounded by the wind part, +0.18 to +0.28; CF-REVISIONS double-counts."* Withdrawn 2026-12-23: it measured against the truth where the question is about the ICON counterfactual (§3, two frames).
