@@ -184,11 +184,39 @@ Decomposition shares on the 11 days with all four members (as in the table above
 | live_like − live | 0.21 | 0.075 | 0.331 | | |
 
 Live-like halves the distance to live and removes about two thirds of the mean-square gap; what remains is mostly
-member-specific (alpha + beta carry a third of it). The trees keep the largest residual gap (0.45), as on 12-21 alone;
-candidates are the S3 data/ rolling read live uses against the data_run read of the replay, and differences between
-the training archive copies. The decomposition shares hardly move between the three, so for share-type statements the
+member-specific (alpha + beta carry a third of it). The trees keep the largest residual gap (0.45), as on 12-21 alone; see the next subsection. The decomposition shares hardly move between the three, so for share-type statements the
 strict panel is already a fair proxy; for levels (how large alpha is) live_like is the closer one. The same limits as
 above: 11–12 December days, all IFS-only.
+
+### The trees' residual gap to live (December): input sensitivity, not the harness
+
+On the 12 December days the live_like trees differ from live by 0.451 ct/kWh mean absolute (blend 0.219). Checks
+(scratch: `$LAB_SP/cf_panel/trees_gap_*.{csv,parquet}`, `$LAB_SP/cf_panel/tg/`):
+- Same code path and training window: live and live_like both run `faithful_bt.py` on the live path, with 51,841
+  stage-1 rows ending at the cutoff, and the harness is deterministic (bit-identical re-run).
+- Same forecast weather for D: live and the replay read the same IFS runs (for D = 12-21: 12-19 00Z/06Z/12Z, the 12Z
+  created 20:05 UTC, before live's 21:39 fetch). Rebuilding the replay with live's store-update rule (below) leaves
+  every row from the gate onwards unchanged.
+- Residual-load input: live_like's rl_trees differs from live's by 0.78 GW (strict: 1.78). Regressing the per-QH
+  trees difference on the rl_trees and rl_mixed differences explains 17% of its variance (23% with day effects). The
+  trees difference is nearly uncorrelated with the timestral (0.02) and market (0.11) differences.
+- Sensitivity test on 12-16, 12-21 and 12-22: live's fetch overwrites its weather stores from D-3 00:00 UTC onwards
+  with S3 values as of the fetch time, while the replay keeps the 2026-12-23 archive up to the gate. Rebuilding the
+  replay that way changes 174 of 188 pre-gate rows per store (about 0.4% of the training rows, plus the inputs of
+  the residual-load model's latest fit). Its forecast moves by 0.32–0.38 GW, and the trees move against live_like by
+  0.24, 0.98 and 1.11 ct/kWh, the same size as their gaps to live (0.20, 1.09, 0.99). The trees are not
+  systematically closer to live (12-21 worse, 12-22 better). The blend moves by 0.09–0.39; timestral and market by
+  0.03–0.16.
+
+Reading: the trees component reacts to small pre-gate input differences about as strongly as its whole remaining
+gap to live, and live's per-day weather stores were not archived (the data repo's `inputs/weather` archive ends
+2026-12-06), so the gap cannot be closed further from what is kept. It is not a harness difference. For the
+decomposition: per-QH statements about the trees component alone carry about ±0.5 ct/kWh of replay noise. The blend
+(0.22 to live) and the timestral and market components are robust. If exact replays are wanted later, the nightly run
+would need to keep its fetched weather files (the `s3_file` parquets its input log names). That is a live-pipeline
+change and not made here.
+
+Ruled out: that the replay's data_run reads of D's forecast differ from live's rolling read (identical from the gate on).
 
 ### Live-like in the ICON era (2026-09-25..11-22, 59 days)
 
