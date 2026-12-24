@@ -366,6 +366,33 @@ So the common level error is not a weather-staleness effect. Fresher weather fix
 their level. This agrees with §3 and §6.3: the level error sits in the price mapping, and its sign changes with the
 calendar.
 
+### 7.3 Staleness in the ICON era, D = 09-25..11-22 (live-like 89-day panel, data main 53802f1; backtest, post hoc)
+
+CF-PANEL found the two modes differ about three times as much in the ICON era as in December. The split below
+redoes §7.2 on that span, with the same estimator (α\* = daily median of the champion blend's QH errors). d = α\*_strict
+− α\*_live-like.
+
+| days | n | blend MAE strict → live-like | ΔMAE | α\* mean s / l | d mean (sd) | mean abs. d | corr(α\*_s, α\*_l) | var(d) / var(α\*_s) | 1 − var(α\*_l)/var(α\*_s) | perfect α\* strict / live-like |
+|---|---|---|---|---|---|---|---|---|---|---|
+| ICON era, 09-25..11-22 | 59 | 1.872 → 1.761 | **+0.112 [+0.007, +0.221]** | −0.42 / −0.34 | −0.08 (0.52) | 0.40 | 0.94 | 0.12 | +0.14 | +0.488 [+0.353, +0.616] / +0.432 [+0.305, +0.560] |
+| 11-23..12-02 | 10 | | +0.137 | | −0.19 (0.35) | | 0.98 | 0.03 | | +0.700 / +0.595 |
+| IFS, 12-07..12-22 | 16 | | +0.031 | | −0.09 (0.42) | | 0.92 | 0.16 | | +0.560 / +0.582 |
+| all, excl. 12-03..06 | 85 | 1.950 → 1.850 | +0.100 [+0.023, +0.177] | | −0.09 (0.48) | | 0.96 | 0.08 | | +0.526 [+0.422, +0.622] / **+0.479 [+0.377, +0.582]** |
+
+Reconciliation with CF-PANEL's figures (MAE 1.872 / 1.761, mean |QH difference| 0.72, d_alpha +0.146, sd 0.62): I
+reproduce all of them on 09-25..11-22 when the daily level is the *mean* error and the sign is live-like − strict
+(strict − live-like: −0.146, sd 0.622). With the median, which is the MAE-consistent level used throughout this
+document, the difference is −0.082 (sd 0.52). There is no disagreement, only two estimators and two sign conventions.
+
+**Restated reading for §7.** Staleness matters more for the level in the ICON era than in December, but it is still a
+minor part of α. With ICON, staler weather explains about 12–14 % of var(α\*) and the two series correlate 0.94. In
+December it explains about 0–3 %. The perfect-α oracle is about 0.06 smaller in live-like (+0.43 against +0.49 in the
+ICON era; +0.48 against +0.53 over the 85 days), so roughly a tenth of the strict panel's α bound is an artefact of the
+strict mode's staler weather and is not available live. Most of the MAE gain from fresher weather (+0.11) sits in the
+RL and shape errors, not the common level. The conclusion of §7.2 stands in direction and is qualified in size: the
+common level error is mostly not weather staleness, and the headline bound for 09-25..12-22 is the live-like one,
++0.48 [+0.38, +0.58].
+
 ## 8. Strict panel, 89 days, D = 2026-09-25..12-22 (data main e1530cc; backtest, post hoc)
 
 Prices were missing because energy-charts returned 503 for about 30 minutes, so the scratch price cache was seeded
@@ -522,10 +549,61 @@ price-mapping target, where every row is within ±0.01. The line stays closed. E
 
 **CF-MARKETS:** pending its pre-registered run.
 
+## 11. Live-like panel, 89 days, D = 2026-09-25..12-22: headline (data main 53802f1; backtest, post hoc)
+
+This is the headline for 09-25..12-22, per §7.3. The strict panel (§8, §9) is the robustness check. Champion blend,
+M = the three champion members, excluding 12-03..06 (85 days).
+
+| | value |
+|---|---|
+| blend MAE | 1.849 |
+| perfect α\* | **+0.479 [+0.377, +0.582]** (α_pool +0.474) |
+| perfect β (5 windows) alone | +0.325 [+0.262, +0.391] |
+| perfect α\* + β\* (5 windows) | +1.051 [+0.880, +1.221] |
+| shares α / β / rest | 26 / 29 / 45 % |
+| α\* mean (sd) | −0.08 (1.60) |
+| ACF of α\*, lags 1/2/7 | +0.29 / +0.02 / +0.11 |
+| member level-error correlation | 0.77, 0.83, 0.82 |
+
+By month the oracle is +0.09 (6 September days), +0.42 (October), +0.58 (November) and +0.54 (December, 18 days),
+with α\* means −0.19, −0.29, −0.57 and +1.15.
+
+**Walk-forward**, `min_train = 28`, expanding unless stated, 39 common scored days (10-27..12-22), MAE without
+correction 2.125:
+
+| model | gain vs none |
+|---|---|
+| M0 expanding | +0.016 [−0.007, +0.035] |
+| M0 rolling 28 | +0.034 [−0.023, +0.089] |
+| M0 rolling 14 | +0.039 [−0.045, +0.134] |
+| slow baseline t | +0.022 [−0.046, +0.084] |
+| slow baseline regime | +0.068 [+0.002, +0.154] |
+| own error lag 1 | +0.037 [−0.010, +0.088] |
+| own error lag 1 + trailing-7 median | +0.044 [−0.031, +0.124] |
+| own trailing-7 median | +0.030 [−0.027, +0.088] |
+
+| own-error model (`score.compare`) | vs M0 | nested over t | nested over regime |
+|---|---|---|---|
+| lag 1 | +0.049 [−0.002, +0.105] | +0.038 [−0.006, +0.088] | +0.003 [−0.011, +0.020] |
+| trailing-7 median | +0.018 [−0.036, +0.081] | −0.030 [−0.081, +0.018] | −0.011 [−0.043, +0.020] |
+| lag 1 + trailing-7 median | +0.041 [−0.025, +0.114] | −0.002 [−0.047, +0.045] | −0.007 [−0.051, +0.035] |
+
+The regime dummy itself is worth +0.13 to +0.15 over M0 on these days. That is the ICON→IFS step entering the model
+after the fact, and it is not a forward candidate: its value comes from a single in-sample break.
+
+**Partial-information bar**, net of walk-forward M0 (MAE after M0 2.038, bound +0.577 on the scored days): a
+predictor whose correlation with the residual level is ρ gains +0.087 at ρ = 0.5 (best shrinkage +0.102), +0.022 at
+ρ = 0.3 and +0.219 at ρ = 0.7. The curve is convex, so a gate-available feature needs ρ ≥ 0.5 against the
+post-M0 residual level to be worth about +0.1. Nothing scored so far comes near.
+
+**Reading.** On the headline panel the picture of §8–9 holds, slightly smaller. About a quarter of the blend's MAE
+would go with a perfect daily level, but the level is weakly persistent (ACF +0.29 at lag 1, near zero beyond), and the
+gate-known own-error models gain at most +0.05 over M0, which vanishes nested over the regime step.
+
 ## Results to abandon (running list)
 
 - *"M0/B0 own-bias tracking is worth about +0.5"* (live record, §3): it does not survive a regime change. On the strict panel across ICON→IFS it gives −0.02 [−0.15, +0.11] (§6.4). Kept only as the null model, not as a candidate.
-- *"The common level error is largely weather staleness"*: not supported. Strict and live-like α\* correlate 0.92–0.98, and staleness explains about 0 of var(α\*) (§7.2). Weather revisions are not a lever for α; they matter for RL and shape.
+- *"The common level error is largely weather staleness"*: not supported. Strict and live-like α\* correlate 0.92–0.98 in December, where staleness explains about 0 of var(α\*) (§7.2), and 0.94 in the ICON era, where it explains about 12–14 % (§7.3). Weather revisions are a minor lever for α (about a tenth of the strict bound) and a larger one for RL and shape.
 - *Fuel and carbon features (gas and EUA changes over 7/28/540 days, SRMC change, co2ratio_gap) as level predictors*: closed. H-FUEL-1 was rejected pre-registered (FUEL.md), and on 120 days every set is ≤ +0.03 against M0 and ≤ 0 nested over the regime dummy (§10).
 - *Frame B's transfer assumption (IFS ≈ +0.7 in December, carried over from the November A/B)*: rejected by the native ICON-EU December reruns, which give +0.31 (§3).
 - *Claim (f42a776): "the IFS switch's contribution to December's α\* is bounded by the wind part, +0.18 to +0.28; CF-REVISIONS double-counts."* Withdrawn 2026-12-23: it measured against the truth where the question is about the ICON counterfactual (§3, two frames).
