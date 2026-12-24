@@ -119,3 +119,24 @@ def test_cache_refused_inside_repository(monkeypatch):
     monkeypatch.setenv("CF_PANEL_CACHE", os.path.join(lp.REPO, "lab", "cache_here"))
     with pytest.raises(AssertionError):
         lp.cache_dir()
+
+
+def test_local_store_fallback_when_fetch_fails(panel, tmp_path, monkeypatch):
+    data, days = panel
+    def down(first, last):
+        raise OSError("HTTP 503")
+    monkeypatch.setattr(lp, "_fetch_prices", down)
+    monkeypatch.setenv("CF_PANEL_CACHE", str(tmp_path / "cache2"))
+    sp = tmp_path / "sp"
+    (sp / "live" / "stores").mkdir(parents=True)
+    st = synthetic_prices(date(2026, 10, 1), date(2026, 10, 31))
+    st.rename("price").to_frame().to_json(sp / "live" / "stores" / "prices_v3_DE_LU.json.gz", compression="gzip")
+    monkeypatch.setenv("LAB_SP", str(sp))
+    P = lp.load_panel(data, naive=True)
+    assert np.allclose(P["actual"], st.reindex(pd.DatetimeIndex(P["time_utc"])).to_numpy())
+    assert np.isfinite(P["naive"]).all()
+    monkeypatch.delenv("LAB_SP")
+    import shutil
+    shutil.rmtree(tmp_path / "cache2")
+    with pytest.raises(OSError):
+        lp.load_panel(data)
