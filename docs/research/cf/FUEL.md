@@ -35,9 +35,44 @@ persistent level error for a slow variable to track, in line with S005, C005 and
 then a slow level offset, which the other two members do not share and the blend averages down, and which is small
 next to the error in residual load.
 
-## Robustness still to come
-- Live_like 09-25..11-22 (lands about 11:00 UTC), reported as a robustness check only. The verdict above stands
-  whatever it shows, unless it reverses the sign with a CI clear of 0.
+## Robustness: live_like 09-25..11-22 (data 53802f1; 59 days, 31 scored)
+
+The rule stated in advance: the verdict is overturned only if the predicted sign appears with a CI clear of 0. It
+does not.
+
+| test | live_like result |
+|---|---|
+| (i) b_trees | +0.029 [−0.020, +0.066] (lag+1 +0.013) |
+| (ii) b_trees − b_timestral | −0.005 [−0.055, +0.065] (lag+1 +0.010) |
+| (iii) vs M0 / nested over `t`, deployable | −0.006 [−0.027, +0.014] / −0.024 [−0.065, +0.012] |
+| (iii) RL-adjusted 0.25 / 0.11 (diagnostic), vs M0 | −0.013 [−0.026, −0.001] / −0.010 [−0.023, +0.002] |
+| ρ(`co2ratio_gap`, alpha − M0) | Spearman 0.25, Pearson 0.16 (n = 31) |
+
+The live_like panel confirms the strict verdict. **The fuel line is closed.**
+
+## Final summary
+
+- **Question.** Can gate-available fuel or carbon prices predict the blend's shared daily level error alpha_d?
+- **Sources.** All are gate-timed and labelled with their evidence (table above). THE gas uses the final of gas day
+  D-3. EEX EUA uses the primary auctions on D-2 or earlier, which are timestamped and never revised. TTF, Brent,
+  API2 and AGSI are blocked here and were not requested.
+- **Ceiling.** On the live days, knowing the next gas day exactly would add 0.025 ct/kWh beyond a constant. The gas
+  surprise moves the level by −0.14 ct/kWh per EUR/MWh, close to the CCGT heat-rate value, but it cannot be known at
+  the gate.
+- **H-FUEL-1.** The trees carry no carbon, so a 540-day EUA/gas ratio bias was the one channel with a plausible
+  size. It was pre-stated and rejected on strict 08-25..11-22 (b_trees +0.015 [−0.033, +0.050], predicted
+  −0.025 to −0.05), and live_like 09-25..11-22 confirms the rejection.
+- **All six features** (`co2ratio_gap`, `dgas540`, `dgas7`, `dgas28`, `deua7`, `dsrmc7`) bring no gain over M0 on
+  08-25..11-22. On 11-23..12-22 their apparent gains over M0 were a proxy for the level step, beaten by a day index
+  or a regime dummy, and they add nothing to the regime baseline (|gain| ≤ 0.012 on both panels).
+- **Method lesson.** On a window that contains a level step, any variable that moves steadily over time beats a slow
+  M0. Candidates must be scored nested over `t` and a regime dummy (DECOMP.md §4).
+- **Code.** `lab/research/cf/fuel/`: `fetch_fuel.py` (THE + EEX, with a forward probe), `features.py`
+  (gate-timed X), `run_tests.py`, `run_compare.py`, `hfuel1_final.py`, `smard_prices.py` (price fallback into
+  scratch), `live_errors.py`. No fuel or price values are committed.
+- **Not done, and not worth doing given the above.** TTF and coal for a dark spread; a forward probe of THE's
+  final-publication time over more than a day (one probe point only: finals present by about 19:10 local on the day
+  after the gas day ends).
 
 ## Sources
 
