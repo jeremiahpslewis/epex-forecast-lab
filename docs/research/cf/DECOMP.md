@@ -600,6 +600,13 @@ post-M0 residual level to be worth about +0.1. Nothing scored so far comes near.
 would go with a perfect daily level, but the level is weakly persistent (ACF +0.29 at lag 1, near zero beyond), and the
 gate-known own-error models gain at most +0.05 over M0, which vanishes nested over the regime step.
 
+**Replay noise in the trees member (CF-PANEL, PANEL.md).** Rebuilding only the ~47 pre-gate store rows moves the
+trees' December forecasts by 0.24–1.11 ct/kWh, against 0.03–0.16 for timestral and market. Trees-only per-QH
+statements on the panels therefore carry about ±0.5 ct/kWh of replay noise. Every headline figure in this document is
+on the champion blend, and these are robust. The figures that involve the trees member alone (its row in the
+member level-error correlations, and α_pool through its trees component) should be read with that noise in mind.
+SYNTHESIS.md will carry the same note.
+
 ## Results to abandon (running list)
 
 - *"M0/B0 own-bias tracking is worth about +0.5"* (live record, §3): it does not survive a regime change. On the strict panel across ICON→IFS it gives −0.02 [−0.15, +0.11] (§6.4). Kept only as the null model, not as a candidate.
