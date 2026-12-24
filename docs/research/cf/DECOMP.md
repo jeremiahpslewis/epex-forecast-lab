@@ -443,6 +443,49 @@ Every own-error and slow baseline is then within ±0.02 of zero.
 The bar is unchanged from the short samples. A predictor needs ρ ≥ 0.5 against α net of M0 to be worth 0.1 ct/kWh,
 and ρ ≈ 0.3 is worth about 0.02. For comparison, the best blending lever under study (AGENDA item 1) is worth 0.054.
 
+## 9. Strict panel, 120 days, D = 2026-08-25..12-22 (data main cb724ec; backtest, post hoc)
+
+The days 08-25..09-24 add API weather (`weather_vintage_source = api`, 31 days) to the S3 span of §8. Their prices came
+from SMARD, as in §8. matchedifs is not used on 08-25..09-24 or after 12-03, because it had little IFS history at
+first and its spread features are degenerate later. "Excl." again leaves out 12-03..06.
+
+| | all, excl. (116) | API days (31) | S3, excl. (85; §8) |
+|---|---|---|---|
+| blend MAE | 1.914 | 1.816 | 1.950 |
+| perfect α\* | **+0.481 [+0.400, +0.563]** | +0.358 [+0.268, +0.448] | +0.526 [+0.422, +0.622] |
+| perfect β (5 windows) alone | +0.366 | +0.369 | +0.364 |
+| perfect α\* + β\* | +1.053 | +0.914 | +1.104 |
+| shares α / β / rest | 25 / 28 / 47 % | 19 / 28 / 52 % | 26 / 28 / 45 % |
+| α\* mean (sd) | −0.13 (1.61) | −0.03 (1.45) | −0.17 (1.67) |
+| ACF of α\*, lag 1 | +0.23 | +0.17 | +0.24 |
+| member level-error correlation | 0.73, 0.79, 0.80 | 0.72, 0.82, 0.88 | 0.74, 0.79, 0.79 |
+
+On the API days the level part is smaller than the window shape part. The A/B source check CF-PANEL is preparing
+(champion 09-25..10-08, API against S3) will show whether that comes from the weather source or the season.
+
+Walk-forward at `min_train = 28`, excl., on 70 common scored days (09-26..12-22). The API span alone is too short.
+
+| model | gain vs none |
+|---|---|
+| M0 expanding | +0.011 [−0.010, +0.030] |
+| M0 rolling 28 | +0.009 |
+| M0 rolling 14 | −0.001 |
+| day index t | −0.014 |
+| regime dummy | +0.041 [−0.003, +0.098] |
+| own α lag 1 | +0.016 [−0.017, +0.046] |
+| own trailing-7 median | +0.001 |
+
+For own α lag 1 (86 days), the nested increments are +0.027 [+0.001, +0.054] over t and +0.009 [−0.013, +0.029] over
+the regime dummy.
+
+Partial-information bar (bound +0.537 net of M0): ρ = 0.3 / 0.5 / 0.7 recover +0.020 / +0.081 / +0.206.
+
+**Reading.** On 120 days the conclusions of §8 hold, slightly weaker:
+
+- The level oracle is about 0.48 ct/kWh.
+- Gate-known own-error information is worth at most about 0.02–0.04, and nothing beyond the regime step.
+- A new predictor needs ρ ≥ 0.5 against α net of M0 to reach about 0.08.
+
 ## Results to abandon (running list)
 
 - *"M0/B0 own-bias tracking is worth about +0.5"* (live record, §3): it does not survive a regime change. On the strict panel across ICON→IFS it gives −0.02 [−0.15, +0.11] (§6.4). Kept only as the null model, not as a candidate.

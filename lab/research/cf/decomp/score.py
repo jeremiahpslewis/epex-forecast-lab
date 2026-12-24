@@ -178,6 +178,12 @@ def walk_forward(P: pd.DataFrame, X: pd.DataFrame | None, blend: str = C.BLEND, 
         coefs.append(crow)
         rows.append({"day": D, "mae_none": np.abs(eD.values).mean(), "mae_m0": np.abs(eD.values - c_0).mean(),
                      "mae_cand": np.abs(eD.values - c_c).mean(), "corr_mean": c_c.mean(), "m0_mean": c_0.mean()})
+    if not rows:      # no day had min_train training days: an empty, explicit result rather than an error
+        e0 = pd.DataFrame(columns=["mae_none", "mae_m0", "mae_cand", "corr_mean", "m0_mean"], dtype=float)
+        nan3 = (float("nan"),) * 3
+        return Result(e0, pd.DataFrame(), {"n_days": 0, "mae_none": np.nan, "mae_m0": np.nan, "mae_cand": np.nan,
+                                           "gain_vs_none": nan3, "gain_vs_m0": nan3, "m0_vs_none": nan3,
+                                           "protocol": PROTOCOL_VERSION})
     daily = pd.DataFrame(rows).set_index("day")
     cf = pd.DataFrame(coefs).set_index("day")
     s = {"n_days": len(daily), "mae_none": daily.mae_none.mean(), "mae_m0": daily.mae_m0.mean(),
