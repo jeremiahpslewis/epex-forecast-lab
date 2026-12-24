@@ -201,15 +201,20 @@ split by the flag where both regimes occur.
   On the strict panel with the outlier days, the regime baseline is unstable. Its first IFS fits extrapolate from the
   mixed day 12-03 (MAE 6.5 on 22 days). Report it without those days.
 
-  Example on the strict panel without the outlier days, for the own-error lag-1 feature (`min_train = 7`, 18 days):
+  Example on the 30-day strict panel without the outlier days, for the own-error lag-1 feature (`min_train = 7`,
+  17 days; reproducible from commit 722101e on):
 
   | comparison | gain |
   |---|---|
-  | against M0 | +0.130 [+0.063, +0.194] |
-  | nested over t | −0.022 [−0.043, −0.002] |
-  | nested over regime | −0.014 [−0.031, +0.001] |
+  | against M0 | +0.140 [+0.079, +0.203] |
+  | nested over t | −0.016 [−0.043, +0.011] |
+  | nested over regime | +0.025 [−0.016, +0.064] |
 
-  The regime dummy alone beats M0 by +0.271 [+0.171, +0.374].
+  The regime dummy alone beats M0 by +0.272. An earlier version of this example reported 18 days, and those figures
+  did not reproduce.
+- **Solver.** `lad_fit` solves the LP dual: p constraints, with bounded dual variables. It is about 40× faster than
+  the primal and gives the same coefficients to machine precision, with and without λ. An intercept-only fit is the
+  exact median.
 - **Fragility.** `fragile(X)` uses x_{D−1} for D, as if every feature were published a day later. A gain that
   disappears is reported as fragile.
 
@@ -349,6 +354,83 @@ On the RL-adjusted target, excluding outliers, α_adj is +0.52 (sd 1.51) at 0.25
 So the common level error is not a weather-staleness effect. Fresher weather fixes the days' RL and shape errors, not
 their level. This agrees with §3 and §6.3: the level error sits in the price mapping, and its sign changes with the
 calendar.
+
+## 8. Strict panel, 89 days, D = 2026-09-25..12-22 (data main e1530cc; backtest, post hoc)
+
+Prices were missing because energy-charts returned 503 for about 30 minutes, so the scratch price cache was seeded
+from SMARD (BNetzA chart_data 4169, DE-LU, quarter hours). SMARD is identical to energy-charts on the 5,088 quarter
+hours where both are held (maximum absolute difference 0.0). 12-20, which is missing on SMARD, was taken from
+energy-charts.
+
+The regimes are ICON on 69 days, IFS on 19 and mixed on 1 (12-03). "Excl." leaves out 12-03..06, giving 85 days.
+
+### 8.1 Decomposition (champion blend)
+
+| | all 89 | excl. (85) |
+|---|---|---|
+| blend MAE | 2.175 | 1.950 |
+| perfect α\* | +0.571 [+0.463, +0.676] | **+0.526 [+0.422, +0.622]** |
+| perfect β (5 windows) alone | +0.343 | +0.364 |
+| perfect α\* + β\* | +1.257 | +1.104 |
+| shares α / β / rest | 26 / 30 / 44 % | 26 / 28 / 45 % |
+| α\* mean (sd) | −0.36 (2.87) | −0.17 (1.67) |
+| ACF of α\*, lags 1/2/3/7 | +0.10 / −0.07 / −0.03 / +0.06 | +0.24 / +0.09 / +0.17 / +0.05 |
+| member level-error correlation | 0.90, 0.90, 0.91 | 0.74, 0.79, 0.79 |
+
+By month, excl.:
+
+| month | n | blend MAE | α\* mean | α\* sd | perfect-α\* gain |
+|---|---|---|---|---|---|
+| Sep (from 09-25) | 6 | 1.48 | −0.34 | 0.61 | 0.14 |
+| Oct | 31 | 1.86 | −0.46 | 1.57 | 0.56 |
+| Nov | 30 | 2.02 | −0.55 | 1.82 | 0.55 |
+| Dec | 18 | 2.13 | **+1.03** | 1.29 | 0.55 |
+
+The oracle is about 0.55 in every full month. October and November run slightly low and December high.
+
+### 8.2 Walk-forward baselines (`min_train = 28`, excl.; 39 common scored days, 10-27..12-22)
+
+| model | gain vs none |
+|---|---|
+| M0 expanding | +0.019 [−0.009, +0.042] |
+| M0 rolling 28 d (`min_train = 20`) | +0.031 [−0.025, +0.087] |
+| M0 rolling 14 d (`min_train = 14`) | +0.046 [−0.040, +0.144] |
+| day index t | +0.021 [−0.059, +0.094] |
+| regime dummy | +0.071 [−0.001, +0.162] |
+| own α lag 1 | +0.038 [−0.007, +0.088] |
+| own trailing-7 median | +0.020 [−0.018, +0.055] |
+| own lag 1 + trailing-7 median | +0.033 [−0.023, +0.091] |
+
+Nested increments (`score.compare`, excl.):
+
+| | n | vs M0 | nested over t | nested over regime |
+|---|---|---|---|---|
+| own lag 1 | 55 | +0.038 [−0.000, +0.080] | +0.027 [−0.005, +0.064] | +0.009 [−0.005, +0.026] |
+| own trailing-7 median | 49 | +0.008 | −0.023 | −0.009 |
+| both | 49 | +0.034 | −0.005 | −0.006 |
+
+With the outlier days the regime baseline breaks down (MAE 3.8), because the mixed day 12-03 drives its first IFS fit.
+Every own-error and slow baseline is then within ±0.02 of zero.
+
+**Reading.** On 89 days nothing in the blend's own past errors predicts the next day's level beyond about
+0.04 ct/kWh, and no interval excludes zero at that size.
+
+- The live record's +0.55 for M0 was a December-only result (abandon list).
+- The regime dummy's +0.07 is one level step, fitted after it happened.
+- The 0.75 ct/kWh bound of the brief is about 0.53 on this panel without the outliers, and the gate-known own-error
+  information captures under a tenth of it.
+
+### 8.3 Partial-information bar (excl., net of walk-forward M0; bound +0.588)
+
+| ρ (signal vs residual α) | R² | gain with regression shrinkage | best λ (optimistic) |
+|---|---|---|---|
+| 0.3 | 0.09 | +0.024 | +0.043 |
+| 0.5 | 0.25 | +0.093 | +0.114 |
+| 0.7 | 0.49 | +0.233 | +0.243 |
+| 0.9 | 0.81 | +0.438 | +0.439 |
+
+The bar is unchanged from the short samples. A predictor needs ρ ≥ 0.5 against α net of M0 to be worth 0.1 ct/kWh,
+and ρ ≈ 0.3 is worth about 0.02. For comparison, the best blending lever under study (AGENDA item 1) is worth 0.054.
 
 ## Results to abandon (running list)
 
