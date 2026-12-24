@@ -260,6 +260,17 @@ The champion was run at the midnight gate on strict weather vintages, at least 4
 - **The sample is dominated by four days.** The sd of α\* is 4.50 with them and 1.84 without them. Everything below
   uses the 26 days unless stated.
 
+**matchedifs caveat (CF-REVISIONS §4e).** In the IFS-only regime matchedifs' ICON−IFS spread features are
+degenerate, so its statistics after 12-03 are flagged. Removing it from the extended set on the IFS days 12-07..12-22
+changes the pooled oracles by at most 0.02:
+
+| panel | α_pool gain with / without matchedifs | β_pool gain with / without matchedifs |
+|---|---|---|
+| strict | 0.546 / 0.541 | 0.455 / 0.446 |
+| live-like | 0.565 / 0.560 | 0.428 / 0.408 |
+
+From now on the extended set leaves matchedifs out after 12-03.
+
 ### 6.2 Fidelity to the live record
 
 On the 12 days that both the strict panel and the issued live record cover (12-10..12-22, champion present):
