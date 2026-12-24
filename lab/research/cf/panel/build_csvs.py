@@ -102,6 +102,11 @@ def one_day(d: date, members, vint: dict, commit: str, mode: str = "strict", mix
                           "ResidualLoad.get_data uses the residual-load models' own forecast on every slot of D; "
                           "tso_<D>.csv is an oracle reference published on D-1 after the midnight gate"),
            "members": {}, "missing_members": []}
+    if mode == "live_like":
+        man["live_like_note"] = ("members.*.vintage ('strict') and the CSVs' grid_k are the harness's strict-rule labels, "
+                                 "computed on its live path too; the weather the models read is the replay store "
+                                 "(members.*.weather.<zone>.live = true), and the matched boosters' grid previous-runs "
+                                 "come from the replay's grid_prev_live.parquet (values genuine at the gate only)")
     written = []
     tso = None
     for m in members:
