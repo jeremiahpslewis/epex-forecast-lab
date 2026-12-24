@@ -126,6 +126,7 @@ def test_local_store_fallback_when_fetch_fails(panel, tmp_path, monkeypatch):
     def down(first, last):
         raise OSError("HTTP 503")
     monkeypatch.setattr(lp, "_fetch_prices", down)
+    monkeypatch.setattr(lp, "_smard_prices", lambda first, last: None)   # offline: SMARD not reachable
     monkeypatch.setenv("CF_PANEL_CACHE", str(tmp_path / "cache2"))
     sp = tmp_path / "sp"
     (sp / "live" / "stores").mkdir(parents=True)
@@ -140,3 +141,34 @@ def test_local_store_fallback_when_fetch_fails(panel, tmp_path, monkeypatch):
     shutil.rmtree(tmp_path / "cache2")
     with pytest.raises(OSError):
         lp.load_panel(data)
+
+
+def test_smard_used_only_with_full_coverage(panel, tmp_path, monkeypatch):
+    data, days = panel
+    def down(first, last):
+        raise OSError("HTTP 503")
+    monkeypatch.setattr(lp, "_fetch_prices", down)
+    monkeypatch.delenv("LAB_SP", raising=False)
+    monkeypatch.setenv("CF_PANEL_CACHE", str(tmp_path / "cache3"))
+    full = synthetic_prices(date(2026, 10, 1), date(2026, 10, 31))
+    pages = {}
+
+    class Resp:
+        def __init__(self, b): self.b = b
+        def read(self): return self.b
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def fake_urlopen(url, timeout=None):
+        import json
+        if url.endswith("index_quarterhour.json"):
+            weeks = pd.date_range("2026-09-28", "2026-11-02", freq="7D", tz="UTC")
+            return Resp(json.dumps({"timestamps": [int(t.value // 10**6) for t in weeks]}).encode())
+        ser = [[int(t.value // 10**6), (None if t in pages.get("holes", []) else v * 10)] for t, v in full.items()]
+        return Resp(json.dumps({"series": ser}).encode())
+    monkeypatch.setattr(lp.urllib.request, "urlopen", fake_urlopen)
+    # every weekly file returns the whole month here; the loader de-duplicates
+    s = lp._smard_prices(date(2026, 10, 17), date(2026, 10, 26))
+    assert s is not None and np.allclose(s.to_numpy(), full.reindex(s.index).to_numpy())
+    pages["holes"] = [full.index[1700]]   # 2026-10-18, inside the requested days
+    assert lp._smard_prices(date(2026, 10, 17), date(2026, 10, 26)) is None
