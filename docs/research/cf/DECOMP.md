@@ -202,7 +202,7 @@ split by the flag where both regimes occur.
   mixed day 12-03 (MAE 6.5 on 22 days). Report it without those days.
 
   Example on the 30-day strict panel without the outlier days, for the own-error lag-1 feature (`min_train = 7`,
-  17 days; reproducible from 6d8… onward):
+  17 days; reproducible from commit 722101e on):
 
   | comparison | gain |
   |---|---|
