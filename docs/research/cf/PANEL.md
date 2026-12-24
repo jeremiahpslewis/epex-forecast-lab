@@ -122,13 +122,41 @@ in December; whether the same holds in the ICON era cannot be checked against li
 
 `replay_stores.py` rebuilds for day D what a live fetch at the gate would have seen (archive before the gate, then per
 model the newest S3 run with `created_at` <= gate; IFS for matchedifs via `ifs_live.py --asof gate`; grid previous-runs
-with every not-yet-genuine value removed), and the harness runs on its live path (`FAITHFUL_LIVE=1`). On D = 2026-12-21 the replay moved
-closer to live than the strict panel for every component (mean abs difference to live, replay vs panel: blend 0.40 vs
-0.68, timestral 0.13 vs 0.39, market 0.16 vs 0.28, trees 1.09 vs 1.86; matched blend 0.35 vs 0.49; matchedifs blend
-0.46). About 1 ct/kWh on the trees is unexplained; candidates are the rolling vs data_run read and differences between
-the archive copies. Replay stores exist for 12-18..12-22; harness runs on them are pending. Open check before any
-matchedifs replay is trusted: `ifs_live.py --asof` reported recomputing archive rows to 12-26, so its archive copy may
-hold runs created after the gate.
+with every not-yet-genuine value removed), and `wave.py --weather-mode live_like` runs the harness on its live path
+(`FAITHFUL_LIVE=1`). The IFS check passed: the values for D in `ifs_live.parquet` come only from runs created before the
+gate (D = 12-18: newest run 12-16 12Z, created 20:06 UTC, gate 23:00); the archive top-up `ifs_live.py` reports
+touched rows from 12-21 on only, after D and after the training cutoff. Published separately as
+`research/backtest_midnight_live_like/` (manifest `weather_mode: live_like`).
+
+Three-way comparison on the live midnight-gate days 2026-12-10..12-22 (12-20 has no live member files), mean
+abs difference to live in ct/kWh, and MAE (script `/tmp/lab_sp/cmp_3way.py`, scratch):
+
+| member | component | days | strict − live | live_like − live | live_like closer (days) | MAE strict | MAE live_like | MAE live |
+|---|---|---|---|---|---|---|---|---|
+| champion | blend | 12 | 0.480 | 0.219 | 11 | 2.138 | 2.123 | 2.126 |
+| champion | market | 12 | 0.462 | 0.218 | 11 | 2.121 | 2.033 | 2.113 |
+| champion | timestral | 12 | 0.545 | 0.243 | 12 | 1.725 | 1.805 | 1.909 |
+| champion | trees | 12 | 0.747 | 0.451 | 12 | 2.673 | 2.605 | 2.471 |
+| matched | blend | 11 | 0.376 | 0.181 | 10 | 2.200 | 2.165 | 2.117 |
+| matchedifs | blend | 11 | 0.391 | 0.194 | 10 | 2.274 | 2.223 | 2.222 |
+| upstream | blend | 12 | 0.801 | 0.523 | 10 | 2.171 | 2.122 | 2.118 |
+
+Decomposition shares on the 11 days with all four members (as in the table above):
+
+| | mean square | share alpha_d | share alpha_d + beta_{d,h} | corr. common comp. with live | corr. eps with live |
+|---|---|---|---|---|---|
+| strict error | 8.81 | 0.531 | 0.903 | 0.965 | 0.836 |
+| live_like error | 8.51 | 0.528 | 0.888 | 0.992 | 0.925 |
+| live error | 8.23 | 0.533 | 0.893 | | |
+| strict − live | 0.60 | 0.151 | 0.527 | | |
+| live_like − live | 0.21 | 0.075 | 0.331 | | |
+
+Live-like halves the distance to live and removes about two thirds of the mean-square gap; what remains is mostly
+member-specific (alpha + beta carry a third of it). The trees keep the largest residual gap (0.45), as on 12-21 alone;
+candidates are the S3 data/ rolling read live uses against the data_run read of the replay, and differences between
+the training archive copies. The decomposition shares hardly move between the three, so for share-type statements the
+strict panel is already a fair proxy; for levels (how large alpha is) live_like is the closer one. The same limits as
+above: 11–12 December days, all IFS-only.
 
 ## Known gaps
 
