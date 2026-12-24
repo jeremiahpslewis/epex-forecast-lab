@@ -1,7 +1,43 @@
 # CF-FUEL: fuel and carbon predictors of the shared level error (working draft)
 
-Status 2026-12-23: sources and features built; results below are **preliminary, in-sample, on 15 live days**
-(12-10 to 12-24) and only bound what the backtest panel can show. Nothing here is a frozen spec.
+**Status 2026-12-24: H-FUEL-1 rejected by its pre-stated one-shot test (strict panel, 08-25..11-22, 90 days). No
+fuel or carbon feature survives the slow-baseline rule on any window. Recommendation: close the fuel line and freeze
+no CF-FUEL spec.** The sections below run in chronological order: live days, the 30-day panel, the final test.
+
+## Verdict (one-shot test, run once on 2026-12-24 at 07:3x UTC; `hfuel1_final.py`, strict, prices from SMARD)
+
+Panel check before the run: champion blend MAE on ICON days 1.896 (CF-PANEL published 1.895). Days 08-25..11-22, all
+ICON weather; `co2ratio_gap` covers −40.4 to −17.3 EUR/MWh, a wider range than the 30-day window.
+
+| criterion (pre-stated) | result | verdict |
+|---|---|---|
+| (i) b_trees < 0, 90 % CI below 0 (predicted −0.025 to −0.05) | +0.015 [−0.033, +0.050] | **fail** |
+| (ii) b_trees − b_timestral < 0, CI below 0 | +0.026 [−0.022, +0.072] | **fail** |
+| (iii) `co2ratio_gap` beats M0 and adds to `t` (62 scored days, min_train 28) | vs M0 −0.021 [−0.045, +0.001]; nested over `t` −0.009 [−0.022, +0.004] | **fail** |
+| lag+1 | b_trees −0.014 [−0.062, +0.024]; diff +0.007; vs M0 −0.019; nested over `t` −0.012 [−0.025, −0.001] | no support |
+| RL-adjusted targets (diagnostic), sens 0.25 / 0.11 | vs M0 −0.012 / −0.017; nested over `t` −0.014 / −0.013 | no support |
+| ρ(`co2ratio_gap`, alpha − M0) | Spearman 0.08, Pearson 0.12 (n = 62) | below the ρ ≈ 0.3 at which CF-DECOMP's curve gives +0.01 |
+
+On this span M0 itself does not beat no correction (1.917 against 1.913), and neither does `t`. Sep–Nov has no
+persistent level error for a slow variable to track, in line with S005, C005 and I002.
+
+**Status of each claim:**
+- **Mathematics:** the scorer is CF-DECOMP's (LAD, protocol v1), and the panel reproduces the published MAE.
+- **Correspondence with the model:** the mechanism was read off the code (`pricepredictor.py`: half of the trees
+  model price/gas, and there is no carbon input), but the tests find no trace of it in the trees' errors.
+- **Economic significance:** none detectable. The implied bound on b_trees from (i) is about ±0.05 ct/kWh per
+  EUR/MWh. Over the panel's 23 EUR/MWh range of the gap, that caps the channel at about 1 ct/kWh in the trees, and
+  at about 0.5 in the blend, at the edge of the interval.
+- **Publication relevance:** none as a positive result. The chain of measured publication times, the oracle bound on
+  the gas surprise and this pre-stated null could go into a negative-results note.
+
+**Why the mechanism probably fails.** The absolute half of the trees sees gas directly. Any 540-day ratio bias is
+then a slow level offset, which the other two members do not share and the blend averages down, and which is small
+next to the error in residual load.
+
+## Robustness still to come
+- Live_like 09-25..11-22 (lands about 11:00 UTC), reported as a robustness check only. The verdict above stands
+  whatever it shows, unless it reverses the sign with a CI clear of 0.
 
 ## Sources
 
@@ -221,6 +257,9 @@ score both against raw alpha and against alpha net of the RL channel.
 5. Regimes (16–21 local, high/low residual load) and the one-day-later timestamp shift.
 
 ## Abandoned
+- **H-FUEL-1 (trees carbon-ratio channel): rejected by its pre-stated test on 2026-12-24.**
+- Every fuel and carbon level or momentum feature as a daily level correction of the blend (`co2ratio_gap`, `dgas540`, `dgas7`, `dgas28`, `deua7`, `dsrmc7`): no gain over M0 on 08-25..11-22 and none over the regime baseline on 11-23..12-22.
+- Asking for the blocked hosts (TTF, Brent, API2, AGSI): not worth it given the above.
 - H-FUEL-1 on the 30-day panel (wrong sign; confounded with the weather regime). Final verdict waits for 08-25..11-22.
 - Reading any fuel walk-forward gain on a window that holds a level step as fuel information; always compare with `t` and a regime dummy.
 - EUA through the market route's frozen carbon (bounded at ~0.08 ct/kWh by the 7-day re-levelling).
