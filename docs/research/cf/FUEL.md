@@ -139,6 +139,23 @@ curve gives for ρ = 0.3, so they are economically nil. The positive values nest
 fitting a step badly: the slow fuel variables bend with the step, and the regime dummy does that job better. On
 this window nothing in fuel survives the rule.
 
+**Live_like panel (headline for the S3 span; data 305804c, `run_compare.py --mode live_like`).** Nested over the
+regime baseline, without 12-03..06 (16 days):
+
+| feature | deployable | RL-adj 0.11 (diagnostic) |
+|---|---|---|
+| `co2ratio_gap` | −0.009 [−0.024, +0.003] | −0.028 [−0.044, −0.014] |
+| `dgas540` | −0.012 [−0.042, +0.016] | −0.025 [−0.044, −0.007] |
+| `dgas7` | −0.004 [−0.012, +0.004] | −0.001 [−0.007, +0.005] |
+| `dgas28` | −0.010 [−0.023, +0.003] | −0.020 [−0.032, −0.009] |
+| `deua7` | +0.010 [−0.001, +0.021] | +0.017 [−0.000, +0.035] |
+| `dsrmc7` | −0.004 [−0.012, +0.004] | −0.002 [−0.007, +0.004] |
+
+The strict run reads the same. The one positive, `deua7` (+0.010), has an interval that touches 0, sits at the
+level of ρ ≈ 0.3, and is +0.001 on the strict panel, so it does not replicate. Nested over `t`, the slow variables
+again show +0.03 to +0.07, the same step-fitting artefact. **On the 30-day window no fuel feature survives on
+either panel.**
+
 **Pre-stated before the 08-25..11-22 span is seen.** That span is all ICON. `co2ratio_gap` goes from −18 to −31 and
 gas rises from 67 to 92, so the fuel variable moves without the weather switch. H-FUEL-1 survives only if, there,
 (i) b_trees < 0 with its 90 % CI below 0, (ii) b_trees − b_timestral < 0, and (iii) `co2ratio_gap` beats M0 in the

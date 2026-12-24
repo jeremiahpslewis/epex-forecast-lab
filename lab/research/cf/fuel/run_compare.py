@@ -21,9 +21,10 @@ DATA = os.environ.get("CF_DATA_REPO", "/home/user/epex-forecast-data")
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--min-train", type=int, default=10)
+    ap.add_argument("--mode", default="strict", choices=("strict", "live_like"))
     ap.add_argument("--target", default="deploy", choices=("deploy", "rl025", "rl011"))
     a = ap.parse_args()
-    P0, M = load_panel(DATA), load_manifest(DATA)
+    P0, M = load_panel(DATA, a.mode), load_manifest(DATA, a.mode)
     reg = (1 - M["icon_share_DE"])
     reg.index = pd.Index(reg.index)
     for label, P, bases in (("all days", P0, ("t",)),
@@ -32,7 +33,7 @@ def main():
         F = feats(P)
         for cols in SETS:
             o = S.compare(P, F[cols], baselines=bases, regime=reg, min_train=a.min_train, **kw)
-            print(f"== {'+'.join(cols)} | {label} | target {a.target}\n{S.compare_table(o)}", flush=True)
+            print(f"== {'+'.join(cols)} | {a.mode} | {label} | target {a.target}\n{S.compare_table(o)}", flush=True)
 
 
 if __name__ == "__main__":
