@@ -118,13 +118,14 @@ ROUND = {"global_tilted_irradiance": 0, "relative_humidity_2m": 0}   # API outpu
 # fell through to IFS. ICON-EU on its native icosahedral grid continues (data_run from 2026-10-03, data/ from
 # 2026-10-05) and sits after the regular-grid models, so a replay of a day before 11-30 is unchanged and a day after
 # it reads ICON-EU again, with IFS filling any point and hour the native runs lack (docs/research/cf/ICON_RETURN.md).
-# S3W_ICON_NATIVE=0 restores the pre-change blend (rollback without a code change).
+# Opt-in until the owner switches it on: S3W_ICON_NATIVE=1 adds native ICON-EU; unset or 0 keeps the pre-change blend
+# (which is also the rollback, without a code change).
 NATIVE = ("dwd_icon_eu_native_model_level", "dwd_icon_eu_native")   # u/v 80/120/180 m; everything else at the surface
 BLEND_REGULAR = ["dwd_icon_d2", "dwd_icon_eu", "dwd_icon"]
 
 
 def blend():
-    native = list(NATIVE) if os.environ.get("S3W_ICON_NATIVE", "1") != "0" else []
+    native = list(NATIVE) if os.environ.get("S3W_ICON_NATIVE", "0") == "1" else []
     return BLEND_REGULAR + native + ["ecmwf_ifs025"]
 
 

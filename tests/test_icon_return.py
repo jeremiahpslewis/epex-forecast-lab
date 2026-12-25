@@ -29,14 +29,18 @@ def _load_funcs(path, names):
 LF = _load_funcs(f"{REPO}/lab/live/live_fetch.py", {"weather_regime"})
 
 
-def test_blend_order_and_rollback(monkeypatch):
+OLD = ["dwd_icon_d2", "dwd_icon_eu", "dwd_icon", "ecmwf_ifs025"]
+NEW = ["dwd_icon_d2", "dwd_icon_eu", "dwd_icon", "dwd_icon_eu_native_model_level", "dwd_icon_eu_native", "ecmwf_ifs025"]
+
+
+def test_blend_order_opt_in_and_rollback(monkeypatch):
     monkeypatch.delenv("S3W_ICON_NATIVE", raising=False)
-    assert sw.blend() == ["dwd_icon_d2", "dwd_icon_eu", "dwd_icon",
-                          "dwd_icon_eu_native_model_level", "dwd_icon_eu_native", "ecmwf_ifs025"]
+    assert sw.blend() == OLD                       # default: the pre-change blend (native ICON is opt-in)
+    monkeypatch.setenv("S3W_ICON_NATIVE", "1")
+    assert sw.blend() == NEW
+    assert importlib.reload(sw).BLEND == NEW
     monkeypatch.setenv("S3W_ICON_NATIVE", "0")
-    assert sw.blend() == ["dwd_icon_d2", "dwd_icon_eu", "dwd_icon", "ecmwf_ifs025"]   # the pre-change blend
-    m = importlib.reload(sw)
-    assert m.BLEND == ["dwd_icon_d2", "dwd_icon_eu", "dwd_icon", "ecmwf_ifs025"]
+    assert sw.blend() == OLD                       # rollback
     monkeypatch.delenv("S3W_ICON_NATIVE")
     importlib.reload(sw)
 
@@ -72,7 +76,7 @@ def _fake_rolling(missing_native_days=()):
 
 @pytest.mark.parametrize("missing,regime_d", [((), "icon"), ((date(2026, 12, 27),), "ifs_fallback")])
 def test_fallback_to_ifs_and_label(monkeypatch, missing, regime_d):
-    monkeypatch.delenv("S3W_ICON_NATIVE", raising=False)
+    monkeypatch.setenv("S3W_ICON_NATIVE", "1")
     monkeypatch.setattr(sw, "model_var_rolling", _fake_rolling(missing))
     monkeypatch.setattr(sw, "cells", lambda m, pts: [(0, i) for i in range(len(pts))])
     pts = [(52.0, 10.0), (53.0, 11.0)]

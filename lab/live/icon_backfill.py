@@ -45,6 +45,7 @@ def read_store(path):
 
 def s3(args, out):
     env = dict(os.environ, LAB_SP=SP)
+    env.setdefault("S3W_ICON_NATIVE", "1")      # the point of the backfill; S3W_ICON_NATIVE=0 rebuilds IFS-only (control)
     r = subprocess.run([OMPY, "-I", S3W, *args, "--out", out], capture_output=True, text=True, timeout=1100, env=env)
     if r.returncode != 0:
         raise SystemExit(f"s3_weather.py {' '.join(args)}: exit {r.returncode}: {r.stderr[-400:]}")

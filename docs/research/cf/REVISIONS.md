@@ -312,6 +312,16 @@ against 26 % of ICON days.
 - **Publication relevance:** the live record of `matchedifs` from 12-04 does not measure the I008 design and should
   be labelled as such.
 
+## 4f. Correction to §2: the first live nights after 11-30 used stale ICON, not IFS (2026-12-25)
+
+The S3 blend takes the first model with a value. After the regular-grid ICON datasets stopped, their rolling series
+still held the 11-30 runs' forecasts up to about 12-07 (ICON 180 h, ICON-EU 120 h, ICON-D2 48 h), and those came
+ahead of IFS. Rebuilding 11-30..12-26 with the old blend gives 30 % ICON. So the live nights of about 12-01..12-07
+read ICON forecasts issued on 11-30, at leads of several days, rather than IFS. This fits the panel's ICON share of
+0.75 on 12-03. From about 12-07 the live weather was IFS-only, as §2 says. The stopped-model guard prepared in
+`ICON_RETURN.md` §2.4 removes this behaviour. The return of ICON itself is prepared and documented in
+`docs/research/cf/ICON_RETURN.md`.
+
 ## 5. Fix options at source, for the owner (effort and risk)
 
 None of the three has a demonstrated MAE gain (§4, §4b). The case for each is train/serve consistency of the
