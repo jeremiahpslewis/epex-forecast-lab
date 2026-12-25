@@ -284,3 +284,63 @@ is the 95th percentile of 10,000 iid day-bootstrap resamples (the upper end of a
 - RL MAE (rl_trees against TSO) per arm.
 - The trees, Timestral and market member MAEs.
 - matched and matchedifs in both arms, with the matchedifs − matched blend MAE difference per arm.
+
+### 7.1 Result (backtest, 2026-12-25 18:15 UTC): the pre-registered rule says ABANDON, but the screen tested the wrong counterfactual
+
+**Champion, D = 12-04..12-22 (n = 19), native − ifs**
+
+| quantity | native | ifs | difference [90 % day bootstrap] |
+|---|---|---|---|
+| blend MAE (ct/kWh) | 2.414 | 2.321 | **+0.093 [−0.149, +0.331]** |
+| RL MAE (GW) | 3.94 | 3.03 | +0.91 [+0.07, +1.81] |
+| trees / Timestral / market MAE | | | −0.11 / +0.20 / +0.24 |
+| wind error vs TSO, bias / MAE (GW) | +2.57 / 3.40 | −0.66 / 2.48 | |
+| solar / load MAE (GW) | 0.30 / 1.70 | 0.42 / 1.66 | |
+
+- **Rule:** the upper bound is +0.331, which is ≥ +0.10, and RL MAE is not lower for native, so the pre-registered
+  outcome is **ABANDON**.
+- **Without 12-04..12-06 (secondary):** +0.059 [−0.208, +0.316]; RL MAE +1.24 GW.
+- **Per day:** the blend difference changes sign from day to day: native is better on 8 of 19 days and worse on 11.
+
+**Why I don't think the result answers the deployment question.**
+- **The whole RL loss is native wind being too high:** +2.6 GW of bias against −0.7 GW for IFS.
+- **It is not in the input itself.** In November, with an ICON-trained history, native ICON changed the wind
+  component by −0.06 GW (§3.2).
+- **It grows through December.** The native wind bias is +0.4 GW on average over 12-04..12-07 and +2.5 to +3.4 GW on
+  most later days.
+- **It tracks how much of the training window is IFS.** From 11-30 the weather stores, and so the wind model's
+  training rows, are IFS. December IFS 120 m wind is 7 % below native ICON (23.4 against 25.0 km/h, d2 grid
+  vintages), and the RL models weight recent rows more (`rlc_decay`). A model fitted on increasingly IFS-based recent
+  history and then served native ICON should overforecast wind, increasingly with time.
+- **The screen leaves out a step the deployment includes.** §7 says it screens serving, not the backfill, while the
+  deployment in §6 item 3 includes the backfill, which removes exactly this mismatch.
+- **Conclusion:** the screen shows that switching native on *without* the backfill would be harmful. That is useful
+  for the rollout order but is not the decision the screen was meant to inform. The design error is mine: I wrote
+  the counterfactual into §7 without seeing that it differs from the deployment.
+
+**Strongest trivial interpretation.** Native ICON does not help in December, the mismatch story is post hoc, and the
+blend difference (+0.09, crossing zero) would be noise either way.
+- A backfilled arm can tell these apart. If the mismatch is the cause, native wind bias should fall to about IFS's
+  and RL MAE should be at least no worse.
+- I have not run it. It needs its own pre-registration (§7.2) and the coordinator's yes, so that the first rule is
+  not replaced after seeing its result.
+
+### 7.2 Proposed second screen, with the backfill (pre-registered here; NOT run until the coordinator agrees)
+
+**Design**
+- Same champion, days, gate and IFS arm as §7; the IFS arm's existing runs are reused unchanged.
+- New arm **native+backfill**: the forecast-window vintages as in the native arm, and the training history the
+  backfill would produce: the 9 weather stores and `dense/grid_prev_hist.parquet` with rows from 11-30 rebuilt from
+  native ICON by `icon_backfill.py`, as in the dry run (§4).
+- Training rows remain limited to before each D's gate, as in every harness run.
+
+**Primary statistic and rule:** as in §7.
+- Upper 90 % bound of the blend ΔMAE (native+backfill − ifs) < +0.10: **pass**.
+- ≥ +0.10 with RL MAE not lower: **abandon** for this winter.
+- Otherwise: **inconclusive**.
+
+**Mechanism check, stated in advance:** native+backfill wind bias vs TSO within ±1 GW of the IFS arm's −0.66 GW.
+- If it is not, the mismatch explanation of §7.1 is wrong, and I will say so whatever the blend result.
+- The result of §7 stands as recorded: native without the backfill is harmful.
+
+**Cost:** 19 champion runs, about 30 minutes, using the backfilled stores already built for the dry run.
