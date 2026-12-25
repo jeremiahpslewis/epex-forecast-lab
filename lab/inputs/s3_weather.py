@@ -114,7 +114,21 @@ def store_spec(store):
 ROUND = {"global_tilted_irradiance": 0, "relative_humidity_2m": 0}   # API output precision; everything else 0.1
 
 # priority order (the API's default for central Europe without ICON-D2-RUC and KNMI NL; see S3_WEATHER.md)
-BLEND = ["dwd_icon_d2", "dwd_icon_eu", "dwd_icon", "ecmwf_ifs025"]
+# The regular-grid dwd_icon* datasets stopped on 2026-11-30 (docs/research/cf/REVISIONS.md §2); since then the blend
+# fell through to IFS. ICON-EU on its native icosahedral grid continues (data_run from 2026-10-03, data/ from
+# 2026-10-05) and sits after the regular-grid models, so a replay of a day before 11-30 is unchanged and a day after
+# it reads ICON-EU again, with IFS filling any point and hour the native runs lack (docs/research/cf/ICON_RETURN.md).
+# S3W_ICON_NATIVE=0 restores the pre-change blend (rollback without a code change).
+NATIVE = ("dwd_icon_eu_native_model_level", "dwd_icon_eu_native")   # u/v 80/120/180 m; everything else at the surface
+BLEND_REGULAR = ["dwd_icon_d2", "dwd_icon_eu", "dwd_icon"]
+
+
+def blend():
+    native = list(NATIVE) if os.environ.get("S3W_ICON_NATIVE", "1") != "0" else []
+    return BLEND_REGULAR + native + ["ecmwf_ifs025"]
+
+
+BLEND = blend()
 
 
 # ---------------------------------------------------------------- grids
@@ -151,8 +165,41 @@ class Grid:
 _cells: dict = {}
 
 
+_native_xyz = None
+
+
+def native_xyz():
+    """unit vectors of the 768,608 ICON-EU native cell centres (data/dwd_icon_eu_native/static/coordinates.om, cached)"""
+    global _native_xyz
+    if _native_xyz is None:
+        fn = f"{CACHE}/coord_dwd_icon_eu_native.npz"
+        if not os.path.exists(fn):
+            r = _reader("data/dwd_icon_eu_native/static/coordinates.om")
+            lat = np.asarray(r.get_child_by_name("lat").read_array((slice(None), slice(None)))).ravel()
+            lon = np.asarray(r.get_child_by_name("lon").read_array((slice(None), slice(None)))).ravel()
+            os.makedirs(CACHE, exist_ok=True)
+            np.savez(fn + ".tmp.npz", lat=lat, lon=lon)
+            os.replace(fn + ".tmp.npz", fn)
+        z = np.load(fn)
+        _native_xyz = unit_xyz(z["lat"], z["lon"])
+    return _native_xyz
+
+
+def unit_xyz(lat, lon):
+    la, lo = np.radians(np.asarray(lat, float)), np.radians(np.asarray(lon, float))
+    return np.stack([np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)], axis=-1)
+
+
+def nearest_native(points, xyz=None):
+    """native files are [1, ncell, ntime]: a point maps to (0, i), i = the nearest cell centre (great circle)"""
+    xyz = native_xyz() if xyz is None else xyz
+    return [(0, int(np.argmax(xyz @ unit_xyz(la, lo)))) for la, lo in points]
+
+
 def cells(model, points):
     """grid cell per point: the API's choice where validated (CACHE/cellmap.json, written by s3_validate.py), else nearest"""
+    if model in NATIVE:
+        return nearest_native(points)
     if model not in _cells:
         fn = f"{CACHE}/cellmap.json"
         _cells[model] = json.load(open(fn)).get(model, {}) if os.path.exists(fn) else {}
@@ -430,14 +477,44 @@ def on_times(var, t_src, v, t_dst):
 
 # ---------------------------------------------------------------- one model, one variable
 
-def model_var_rolling(model, var, yx, start, end, t_dst):
+# A model whose newest run is older than this is "stopped": its rolling series (and its newest run in latest mode) still
+# reach days ahead with that one old run's forecast (the regular-grid ICON datasets after 2026-11-30 supplied 11-30
+# forecasts up to ~12-07 this way, ahead of fresher models). Values after that run's init time are not used.
+STALE = pd.Timedelta(hours=float(os.environ.get("S3W_STALE_H", "36")))
+_last_init: dict = {}
+
+
+def last_run_init(model):
+    """data/<model>/static/meta.json last_run_initialisation_time (UTC), or None"""
+    if model not in _last_init:
+        try:
+            v = json.loads(fs().cat_file(f"{BUCKET}/data/{model}/static/meta.json")).get("last_run_initialisation_time")
+            _last_init[model] = pd.Timestamp(v, unit="s", tz="UTC") if v else None
+        except Exception:  # noqa: BLE001 - no guard rather than no data
+            _last_init[model] = None
+    return _last_init[model]
+
+
+def stale_cut(model, ref):
+    """valid times after this are not taken from `model` (None: the model is current at `ref`)"""
+    li = last_run_init(model)
+    return li if li is not None and pd.Timestamp(ref) - li > STALE else None
+
+
+def model_var_rolling(model, var, yx, start, end, t_dst, now=None):
     names, f = stored_vars(model, var)
     parts = [rolling_raw(model, n, yx, start - pd.Timedelta(hours=6), end + pd.Timedelta(hours=6)) for n in names]
     t = parts[0][0]
     if len(t) == 0:
         return np.full((len(yx), len(t_dst)), np.nan, np.float32), {}
     vals = f(*[p[1] for p in parts])
-    return on_times(var, t, vals, t_dst), {"source": f"data/{model} (rolling, now)"}
+    out = on_times(var, t, vals, t_dst)
+    info = {"source": f"data/{model} (rolling, now)"}
+    cut = stale_cut(model, now if now is not None else pd.Timestamp.now(tz="UTC"))
+    if cut is not None:
+        out[:, t_dst > cut] = np.nan
+        info["stale_after"] = str(cut)
+    return out, info
 
 
 RADIATION = ("shortwave_radiation", "global_tilted_irradiance", "direct_radiation", "diffuse_radiation")
@@ -504,7 +581,12 @@ def fetch(points, variables: dict, start, end, resolution="hourly", mode="rollin
         lag = pd.Timedelta(hours=24 * k) if mode == "vintage" else pd.Timedelta(0)
         cap = pd.Timedelta(hours=24 * (k + 1)) if mode == "vintage" else pd.Timedelta(days=99)
 
+        # latest mode: a stopped model (newest published run older than STALE at asof) gives nothing after that run
+        stop = ok.max() if (mode == "latest" and len(ok) and asof - ok.max() > STALE) else None
+
         def pick(t):
+            if stop is not None and t > stop:
+                return None
             c = (ok <= t - lag) & (ends >= t) & (t - ok < cap)
             return ok[c].max() if c.any() else None
         return pick, [str(x) for x in ok[-3:]]
@@ -533,7 +615,9 @@ def fetch(points, variables: dict, start, end, resolution="hourly", mode="rollin
             v, info = res[(var, name, m)]
             fill = np.isnan(acc) & ~np.isnan(v)
             acc[fill] = v[fill]
-            log["models"].setdefault(m, {})[var] = info | {"cells_filled": int(fill.sum())}
+            by_day = pd.Series(fill.sum(0), index=t_dst).groupby(t_dst.date).sum()
+            log["models"].setdefault(m, {})[var] = info | {"cells_filled": int(fill.sum()),
+                                                           "filled_by_day": {str(k): int(n) for k, n in by_day.items() if n}}
         nd = ROUND.get(var, 1)
         acc = np.round(acc.astype(np.float64), nd)
         for i in range(len(points)):
@@ -552,12 +636,18 @@ def store_frame(store, start, end, mode="rolling", asof=None, models=None):
 def vintage_frame(store, ks, start, end, models=None, variables=None):
     pts = store_points(store)
     vars_ = variables or (GRID_VARS if store == "GRID" else ZONE_VARS)
-    parts = []
+    parts, log = [], {"mode": "vintage", "models": {}}
     for k in ks:
-        parts.append(fetch(pts, {v: VINTAGE_SHORT[v] for v in vars_}, start, end, "hourly", "vintage", k=k,
-                           models=models, colfmt="{name}_{i}_d" + str(k)))
+        f = fetch(pts, {v: VINTAGE_SHORT[v] for v in vars_}, start, end, "hourly", "vintage", k=k,
+                  models=models, colfmt="{name}_{i}_d" + str(k))
+        for m, per_var in f.attrs.get("s3_log", {}).get("models", {}).items():
+            log["models"].setdefault(m, {}).update({f"{v}_d{k}": x for v, x in per_var.items()})
+        f.attrs = {}
+        parts.append(f)
     df = pd.concat(parts, axis=1)
-    return df[sorted(df.columns, key=lambda c: (int(c.split("_")[-2]), c))]
+    df = df[sorted(df.columns, key=lambda c: (int(c.split("_")[-2]), c))]
+    df.attrs["s3_log"] = log
+    return df
 
 
 def main():

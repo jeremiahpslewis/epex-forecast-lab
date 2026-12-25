@@ -64,7 +64,7 @@ TZ = ZoneInfo("Europe/Berlin")
 ZONES = ["DE", "AT", "BE", "FR", "NL", "SE4", "DK1", "DK2"]
 OM_FALLBACK = "previous-runs-api.open-meteo.com"
 OM_HOSTS = ("api.open-meteo.com", "historical-forecast-api.open-meteo.com")
-META_MODELS = ("dwd_icon_d2", "dwd_icon_eu", "dwd_icon", "ecmwf_ifs025", "ncep_gfs013", "meteofrance_arome_france_hd",
+META_MODELS = ("dwd_icon_d2", "dwd_icon_eu", "dwd_icon", "dwd_icon_eu_native", "dwd_icon_eu_native_model_level", "ecmwf_ifs025", "ncep_gfs013", "meteofrance_arome_france_hd",
                "knmi_harmonie_arome_europe", "dmi_harmonie_arome_europe")
 
 OMPY = f"{SP}/omvenv/bin/python"           # venv with omfiles (s3_weather.py); never tsvenv/venv
@@ -156,6 +156,10 @@ def grid_prev_runs(d: date, path: str) -> dict:
         out[f"d{k}_last_valid"] = str(last)
         out[f"d{k}_last_genuine_valid"] = str(min(last, (fetched + pd.Timedelta(hours=24 * k)).floor("1h")))
     out["rows"], out["fetched_utc"] = len(df), fetched.isoformat(timespec="seconds")
+    try:
+        out["weather_regime_D"] = weather_regime(json.load(open(path + ".s3.parquet.json")), [d])
+    except Exception as e:  # noqa: BLE001 - a label only
+        out["weather_regime_D"] = {"error": clean_err(e, 120, SP)}
     return out
 
 
@@ -178,7 +182,21 @@ def s3_run(args: list, out_parquet: str, timeout=600) -> pd.DataFrame:
     return pd.read_parquet(out_parquet)
 
 
-def s3_weather_store(name: str, w, t: datetime, outdir: str) -> dict:
+def weather_regime(info: dict, days) -> dict:
+    """ICON share of the blended values on the given UTC dates, from s3_weather's per-model filled_by_day log:
+    'icon' (>= 0.95), 'ifs_fallback' (<= 0.05: ICON missing, IFS used) or 'mixed' (docs/research/cf/ICON_RETURN.md)"""
+    days = {str(x) for x in days}
+    n = {"icon": 0, "other": 0}
+    for m, per_var in info.get("models", {}).items():
+        k = "icon" if m.startswith("dwd_icon") else "other"
+        n[k] += sum(c for v in per_var.values() for dd, c in v.get("filled_by_day", {}).items() if dd in days)
+    tot = n["icon"] + n["other"]
+    share = n["icon"] / tot if tot else float("nan")
+    regime = "none" if not tot else "icon" if share >= 0.95 else "ifs_fallback" if share <= 0.05 else "mixed"
+    return {"icon_share": round(share, 4) if tot else None, "regime": regime, "days": sorted(days)}
+
+
+def s3_weather_store(name: str, w, t: datetime, outdir: str, d: date | None = None) -> dict:
     """the store's refresh window (and any gap before it) from S3 data/ into the app store, complete rows only"""
     before = w.data.index.max()
     start = min(before, t - timedelta(days=1)).date() if before == before else (t - timedelta(days=1)).date()
@@ -194,7 +212,8 @@ def s3_weather_store(name: str, w, t: datetime, outdir: str) -> dict:
     info = json.load(open(fn + ".json"))
     return {"s3_rows": len(df), "s3_first": str(df.index.min()), "s3_last": str(df.index.max()),
             "s3_models": {m: sorted({str(r) for v in d.values() for r in v.get("runs", {})}) or [v.get("source") for v in d.values()][:1]
-                          for m, d in info.get("models", {}).items()}, "s3_file": fn}
+                          for m, d in info.get("models", {}).items()}, "s3_file": fn,
+            "weather_regime_D": weather_regime(info, [d] if d else [])}
 
 
 def grid_prev_runs_s3(d: date, path: str) -> dict:
@@ -211,6 +230,10 @@ def grid_prev_runs_s3(d: date, path: str) -> dict:
         out[f"d{k}_last_valid"] = str(last)
         out[f"d{k}_last_genuine_valid"] = str(min(last, (fetched + pd.Timedelta(hours=24 * k)).floor("1h")))
     out["rows"], out["fetched_utc"] = len(df), fetched.isoformat(timespec="seconds")
+    try:
+        out["weather_regime_D"] = weather_regime(json.load(open(path + ".s3.parquet.json")), [d])
+    except Exception as e:  # noqa: BLE001 - a label only
+        out["weather_regime_D"] = {"error": clean_err(e, 120, SP)}
     return out
 
 
@@ -320,7 +343,7 @@ async def fetch_stores(d: date, only=None) -> dict:
                     break
                 if attempt == "s3":
                     try:
-                        entry |= await asyncio.to_thread(s3_weather_store, name, w, datetime.now(timezone.utc), OUTDIR["v"])
+                        entry |= await asyncio.to_thread(s3_weather_store, name, w, datetime.now(timezone.utc), OUTDIR["v"], d)
                         await w.serialize()
                         entry["source"] = "s3"
                         break
@@ -437,6 +460,11 @@ def main():
                                                            log["grid_prev_live"].get("source", "api"))
             except Exception as e:  # noqa: BLE001 - never stops the fetch
                 log["grid_prev_live"]["hist"] = {"error": clean_err(e, 200, SP)}
+    # one line per night on which weather each store's D came from (ICON, or the IFS fallback when ICON is missing)
+    log["weather_regime_D"] = {k: v.get("weather_regime_D", {}).get("regime", "api" if v.get("source") in ("primary", "fallback") else "unknown")
+                               for k, v in log.get("weather", {}).items()}
+    if "weather_regime_D" in log.get("grid_prev_live", {}):
+        log["weather_regime_D"]["grid_prev_live"] = log["grid_prev_live"]["weather_regime_D"].get("regime")
     log["openmeteo_model_runs_at_end"] = model_meta()
     # snapshot of the stores the forecast reads (the persistent directory moves on the next day)
     snap = f"{outdir}/stores"
