@@ -236,3 +236,34 @@ At most three decisions:
 - Backfill: copy the `*.pre_icon_backfill.*` files back over the stores and `grid_prev_hist.parquet`, and remove the
   `s3-native-backfill` entry from `grid_prev_hist.sources.json`.
 - Neither touches prices, the policy or the models' code.
+
+## 7. December screen, pre-registered (written 2026-12-25 before any screen run; the commit hash is in the git log)
+
+**Question:** does serving native ICON-EU instead of IFS change the champion's December accuracy?
+
+**Design (backtest, strict midnight gate, latency 6 h)**
+- Champion 37978d1 (`faithful_bt.py --rl-variant base`) on D = 2026-12-04 .. 2026-12-22 (19 days).
+- Two arms in one harness setup, with the same stores, training and code. Only the forecast-window weather vintages
+  differ (`--vintage-extra`, `FAITHFUL_VINTAGE_EXTRA_ONLY=1`):
+  - **native:** `s3_arm.py --arm native` (ICON-EU native first, IFS only where ICON lacks a value);
+  - **ifs:** `s3_arm.py --arm ifs` (IFS only, as served since about 12-07).
+- The existing runs of 12-12, 12-14, 12-18 and 12-21 (`ab_dnative`, `ab_difs`, REVISIONS §4b) are reused; they are
+  the same design.
+- Training history is the store as it is (IFS and stale ICON after 11-30) in both arms. This screens the serving
+  input, not the backfill.
+
+**Primary statistic:** the mean over days of the daily blend MAE difference, native − ifs (ct/kWh). Its upper bound
+is the 95th percentile of 10,000 iid day-bootstrap resamples (the upper end of a two-sided 90 % interval), seed 0.
+
+**Decision rule, on all 19 days**
+- upper bound < +0.10: **pass**, recommend switching native on (§6, item 3);
+- upper bound ≥ +0.10 and RL MAE not lower for native (its two-sided 90 % interval does not lie below 0):
+  **abandon** the ICON return for this winter;
+- upper bound ≥ +0.10 and RL MAE lower for native: **inconclusive**, report to the owner with no recommendation to
+  switch.
+
+**Reported but not used for the decision**
+- The same statistics without 12-04..12-06 (outlier days).
+- RL MAE (rl_trees against TSO) per arm.
+- The trees, Timestral and market member MAEs.
+- matched and matchedifs in both arms, with the matchedifs − matched blend MAE difference per arm.
