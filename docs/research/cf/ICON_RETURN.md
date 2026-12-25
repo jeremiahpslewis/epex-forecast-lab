@@ -424,3 +424,26 @@ later attempt without code changes.
 - ICON return to live for winter 2026/27, via native ICON-EU, with or without backfill: abandoned (§7.1, §7.3).
 - The explanation that the §7.1 loss is a train/serve mismatch: rejected as the main cause (it accounts for about
   40 % of the wind bias).
+
+### 7.4 Secondary members (backtest, not used for any decision; the §7 arms, without the backfill), n = 19
+
+| member | blend ΔMAE native − ifs [90 %] | blend MAE native / ifs | RL MAE native / ifs (GW) | trees ΔMAE [90 %] |
+|---|---|---|---|---|
+| champion (from §7.1) | +0.093 [−0.149, +0.331] | 2.414 / 2.321 | 3.94 / 3.03 | −0.11 [−0.37, +0.17] |
+| matched | −0.058 [−0.345, +0.226] | 2.354 / 2.411 | 4.75 / 3.62 | −0.38 [−0.71, −0.05] |
+| matchedifs | −0.039 [−0.287, +0.205] | 2.338 / 2.378 | 4.49 / 3.52 | −0.28 [−0.56, −0.00] |
+
+**matchedifs − matched blend MAE**
+- native arm: −0.016 [−0.060, +0.033];
+- IFS arm: −0.034 [−0.067, +0.001].
+
+**Reading**
+- **The same pattern runs across all three members.** With native ICON the trees member improves (clearly for
+  matched and matchedifs), while RL gets about 1 GW worse, from the wind overforecast in §7.3. The blend lands near
+  zero.
+- **This is the one hint in favour of native ICON.** It enters the price trees directly as a feature and helps there,
+  while it hurts through the RL path. It is an unplanned secondary comparison across three related members and is
+  not evidence for deployment.
+- **Restoring the ICON−IFS spreads does not widen matchedifs's edge over matched in December:** −0.016 with ICON
+  against −0.034 with degenerate spreads. The spread features are therefore not a reason to bring ICON back. That
+  weakens the main argument against waiting in §1, which no longer matters after §7.3.
