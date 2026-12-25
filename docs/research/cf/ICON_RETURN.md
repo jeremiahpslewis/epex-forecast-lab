@@ -325,7 +325,12 @@ blend difference (+0.09, crossing zero) would be noise either way.
 - I have not run it. It needs its own pre-registration (§7.2) and the coordinator's yes, so that the first rule is
   not replaced after seeing its result.
 
-### 7.2 Proposed second screen, with the backfill (pre-registered here; NOT run until the coordinator agrees)
+### 7.2 Second screen, with the backfill: post-result, pre-run
+
+This section was written after the §7.1 result was known and before any run of this screen. It was committed in the
+same commit as that result (fff765b), so it is **post-result, pre-run**, not pre-registered in the sense of §7. The
+§7.1 ABANDON remains the recorded outcome of the pre-registered screen. The coordinator agreed to the run on
+2026-12-25 at 17:39 UTC, on the conditions added below.
 
 **Design**
 - Same champion, days, gate and IFS arm as §7; the IFS arm's existing runs are reused unchanged.
@@ -344,3 +349,19 @@ blend difference (+0.09, crossing zero) would be noise either way.
 - The result of §7 stands as recorded: native without the backfill is harmful.
 
 **Cost:** 19 champion runs, about 30 minutes, using the backfilled stores already built for the dry run.
+
+**Conditions added by the coordinator before the run (2026-12-25 17:39 UTC)**
+- **Reopening the question needs both conditions.** It reopens only if the blend rule as written passes *and* the
+  mechanism check holds (native+backfill wind bias within ±1 GW of the IFS arm's).
+  - Mechanism holds, blend rule fails: serving ICON does not help this December, and the return is parked for the
+    winter.
+  - Blend rule passes, mechanism fails: the result is unexplained, and deployment is not recommended.
+- **The stores are used exactly as `icon_backfill.py --apply` produced them for the dry run** (`dry2/live/stores`,
+  report of 2026-12-25 15:22 UTC), with no tuning.
+  - Only the weather stores change between the arms. In backtest mode the harness takes its d2 history from
+    `dense/hist.parquet` and the shared `dense/prev.parquet`, not from `grid_prev_hist.parquet`, so the backfilled
+    grid history plays no part here.
+- **Also reported:** RL MAE, and the wind bias by week.
+- **Power of the rule.** With n = 19 and day-to-day differences of about ±0.6 ct/kWh, the 90 % interval is about
+  ±0.24 wide. The upper bound is below +0.10 only if the mean difference is below about −0.14, so the rule in
+  effect requires ICON to be clearly better.
