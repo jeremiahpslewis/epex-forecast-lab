@@ -160,6 +160,23 @@ figure is the one that applies to the live forecast. The panel days before 11-30
 - `tests/test_icon_return.py` (8 tests, offline): blend order, opt-in and rollback, the native cell map, the IFS fallback and
   its label, label edge cases, the vintage log, and the stopped-model guard. The full suite passes (332).
 
+**No-op check: with `S3W_ICON_NATIVE` unset, the change does nothing to tonight's inputs (2026-12-25, 16:20–16:45 UTC).**
+1. **Reader level.** Main's `lab/inputs/s3_weather.py` and the branch's ran back to back with the same arguments,
+   switch unset. All 20 output pairs are byte-identical parquet files (identical values, NaN pattern, index and
+   columns). Scripts: `lab/research/cf/revisions/noop_pair.sh`, `noop_compare.py`.
+   - **D = 12-27:** the live window (rolling mode, now − 1 d .. now + 8 d) for all 9 stores, plus the grid vintages
+     D−8..D+1.
+   - **D = 12-20:** the gate-time window (latest mode, asof = the 12-18 23:00 UTC gate) for all 9 stores, plus the
+     grid vintages. The 12-20 night itself read the rolling series at its own fetch time, which cannot be re-read
+     now, so the as-of-gate replay is its closest reproducible equivalent.
+2. **Live fetch level.** `live_fetch.py --only weather --weather-source s3` for D = 12-27, run at the same time from a
+   checkout of main and from the branch, each in its own copy of the scratch stores.
+   - All 21 store files have identical (decompressed) content, and so do `grid_prev_live.parquet` and
+     `dense/grid_prev_hist.parquet`.
+   - `fetch_log.json` differs only by the new `weather_regime_D` fields, which read `ifs_fallback` for every store,
+     as they should with native off.
+   - Fetch time: 190 s on main, 191 s on the branch.
+
 **Fallback.** If native ICON is missing at the fetch, the blend falls through to IFS per point and hour, as it does
 now. A stopped native dataset is cut by the guard after 36 h, and the night is labelled `ifs_fallback` (or `mixed`)
 in `fetch_log.json`. CF-PANEL's manifests count `dwd_icon*` as ICON, so they pick up the native names unchanged.
