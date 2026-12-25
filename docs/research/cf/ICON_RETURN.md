@@ -1,5 +1,10 @@
 # Returning ICON to the live weather (prepared, not deployed), 2026-12-25
 
+> **Outcome (2026-12-25 18:35 UTC):** both December screens failed (§7.1 and §7.3), and the return of ICON is
+> abandoned for this winter. What remains recommended is merging the stopped-model guard and the regime labels with
+> native ICON off (§6 item 1); with native ICON off, the change is a no-op for the live inputs (§4). Sections 1–6 are
+> the preparation as written before the screens.
+
 CF-REVISIONS, at the owner's request (via the coordinator): prepare the return of ICON to the live inputs. Nothing
 here is deployed. The code is on branch `claude/cf-revisions`; main, `nightly.sh`, the policy and the scheduled tasks
 are unchanged. Everything below that uses prices is scratch only; this document holds aggregates.
@@ -365,3 +370,57 @@ same commit as that result (fff765b), so it is **post-result, pre-run**, not pre
 - **Power of the rule.** With n = 19 and day-to-day differences of about ±0.6 ct/kWh, the 90 % interval is about
   ±0.24 wide. The upper bound is below +0.10 only if the mean difference is below about −0.14, so the rule in
   effect requires ICON to be clearly better.
+
+### 7.3 Result of §7.2 (backtest, 2026-12-25 18:35 UTC): both conditions fail; the return is abandoned for this winter
+
+**Champion, D = 12-04..12-22 (n = 19), native+backfill − ifs**
+
+| quantity | native+backfill | ifs | difference [90 % day bootstrap] |
+|---|---|---|---|
+| blend MAE (ct/kWh) | 2.482 | 2.321 | **+0.161 [−0.113, +0.439]** |
+| RL MAE (GW) | 3.81 | 3.03 | +0.78 [−0.01, +1.62] |
+| trees MAE | | | −0.10 [−0.34, +0.13] |
+| wind bias vs TSO (GW) | +1.60 (no backfill: +2.57) | −0.66 | gap +2.26 |
+| wind MAE (GW) | 3.08 | 2.48 | |
+
+Wind bias vs TSO by week, in GW (backfill / IFS / native without backfill), with RL MAE in GW (backfill vs IFS):
+
+| week | n | wind bias | RL MAE |
+|---|---|---|---|
+| 11-30..12-06 | 3 | +0.56 / +0.68 / +0.24 | 1.50 vs 2.05 |
+| 12-07..12-13 | 7 | +2.39 / −1.33 / +2.87 | 4.43 vs 2.70 |
+| 12-14..12-20 | 7 | +1.74 / −0.89 / +3.54 | 4.46 vs 3.83 |
+| 12-21..12-22 | 2 | −0.11 / +0.48 / +1.65 | 2.84 vs 2.88 |
+
+**Outcome under the conditions**
+- **Blend rule:** fails (upper bound +0.439 ≥ +0.10).
+- **Mechanism check:** fails (gap +2.26 GW against ±1 GW).
+- **The question is not reopened.** The §7.1 ABANDON stands, and the ICON return is **abandoned for this winter**.
+
+**What this says about §7.1's explanation.** The train/serve mismatch is real but small. The backfill removes about
+1 GW of the +2.6 GW wind bias, mostly in the third week. The rest belongs to native ICON-EU in December: against the
+TSO outturn it forecasts more wind than IFS, and more than the models trained on regular-grid ICON-D2 history expect.
+
+**Strongest trivial interpretation, now the leading one.** Native ICON-EU at 120 m runs 7 % windier than IFS in
+December (§7.1). A booster trained on ICON-D2-first history turns that into a GW-scale wind overforecast. November
+did not show it (§3.2), perhaps because November winds were in a range where the two grids agreed better, perhaps by
+chance over 7 days. Neither screen can tell these apart, and resolving it would need a recalibration study, which is
+not proposed.
+
+**Status, reported separately**
+- **Mathematical verification:** both screens ran on all 19 days, 57 champion runs in all, every one completed (two
+  runs killed for lack of memory were rerun). The bootstrap and the rules are as written in §7 and §7.2.
+- **Correspondence with the intended model:** §7.2 matches the deployment (serving plus backfill). §7.1 did not.
+- **Economic significance:** +0.09 to +0.16 ct/kWh in blend MAE, with intervals spanning zero. The RL and wind
+  errors are clearly worse (about +0.8 to +0.9 GW). Native ICON does not help in December.
+- **Publication relevance:** low as a result about ICON. It is relevant to the study's design as a negative result:
+  the champion's ICON-designed inputs are not recovered by swapping in another ICON product.
+
+**What remains recommended from this package:** merging the stopped-model guard and the labels with native ICON off
+(§6 item 1; the no-op check is in §4). The guard fixes the stale-tail bug, and it keeps native ICON available for a
+later attempt without code changes.
+
+**Abandoned results (record)**
+- ICON return to live for winter 2026/27, via native ICON-EU, with or without backfill: abandoned (§7.1, §7.3).
+- The explanation that the §7.1 loss is a train/serve mismatch: rejected as the main cause (it accounts for about
+  40 % of the wind bias).
