@@ -102,6 +102,8 @@ backtest days). The new rows start with 2026-12-10, scored on the evening of 202
 | 2026-12-24 (Thu) | 9.085 | 2.374 | 2.341 | 2.341 | 2.458 | 2.438 | 4.922 | +0.000 | 12-22 21:54 | full TSO inputs, all five ok, no zone held; Christmas Eve, actual mean 8.2, near zero 02-07, late morning rise; champion +2.3 too high, morning rise expected ~2 h early (06-10 MAE 4.7); champion best of the day; RL of 12-23: champion trees +2.56 GW (load +4.1); weather on D=12-25 ifs025 only; `docs/live/eval_2026-12-24.md` |
 | 2026-12-25 (Fri) | | | | | | | | | 12-23 22:30 | full TSO inputs after two refetches; AT prices held; all five ok; data push first rejected (research commits on data main), rebased and pushed by hand at 22:30:40 |
 | 2026-12-26 (Sat) | | | | | | | | | NOT ISSUED | energy-charts 503 for DE prices and TSO of 12-25 from 21:39 to 22:41 UTC; SMARD DE passed the equality check, SMARD AT failed it (max 19.04), AT lacked two days, no two-day hold rule; coordinator: miss the day; `docs/live/missed_2026-12-26.md` |
+| 2026-12-27 (Sun) | | | | | | | | | NOT ISSUED | energy-charts down (503); price fill validated, TSO repeat rejected by CF-PANEL's backtest, NO-GO; the 12-25 nightly firing reached this session a day late, no cycle ran; `docs/live/missed_2026-12-27.md` |
+| 2026-12-28 (Mon) | | | | | | | | | NOT ISSUED | energy-charts unreachable (connection reset, ws_closed_mid_exchange) 21:38 to 22:41 UTC; DE prices and TSO end 12-24; no fallback in force; `docs/live/missed_2026-12-28.md` |
 
 Members on 2026-11-29: app 1.013 / 1.000 / 1.027; champion 0.992 / 0.977 / 1.009; `matched` 0.966 / 0.914 / 0.966.
 Residual load 2026-11-28 (GW MAE): champion trees 2.05, mixed 1.35; `matched` trees 1.62, mixed 1.59.
