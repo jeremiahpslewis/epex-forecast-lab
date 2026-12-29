@@ -187,3 +187,63 @@ and its evidence is one week; it is pre-registered below and goes to the owner o
    `champion_blend` whenever the champion issues. Shadow failures are counted in two groups: their own, and those
    shared with the champion.
 3. The weight candidates of 2026-12-13 stand unchanged, scored from 2027-01-10.
+
+## 2026-12-27: weekly run (completed on 2026-12-29)
+
+The run started on 2026-12-27 at 08:45 UTC. It was cut off by a restart of this session's worker while its two owner
+questions were open. Neither question reached an answer, so for that week both count as "no" and nothing depended on
+them. The evidence was read on 12-27; this entry was written on 12-29 and adds what came in between, marked as such.
+No policy change was due either way.
+
+**Record.** The nightly run issued D = 12-21 to 12-25 and, after the outage, D = 12-29 and 12-30. Every one resolved
+policy `2026-12-13` from `active` with no fallback, all five runs succeeded, and the team forecast was bit-identical
+to `champion_blend`. D = 12-30 was a TSO-fallback night. Not issued, because energy-charts was unreachable (503s, then
+connection resets): D = 12-26, 12-27, 12-28 and, added on 12-29, 12-31. Per section 4 these whole-cycle failures are
+excluded for every component and are not counted as shadow failures. Energy-charts failed on 6 of the 7 issue evenings
+from 12-23 to 12-29 (`docs/live/missed_2026-12-31.md`).
+
+**Pre-registered criteria of 2026-12-20, verdicts.**
+1. Holiday load, first part (D = 12-21, 12-22, 12-23; threshold +2 GW): the champion's load bias was +2.60, +2.55 and
+   +4.08 GW, mean +3.08, so the first part is met. It is confounded, though. DAILY's counterfactual of 12-21 put most
+   of the trees' 06-10 miss (+10.6 of +14.2 ct/kWh) on the price mapping, not on load. CF-PANEL found that the
+   residual-load boosters extrapolate the raw timestamp, so D's residual load follows the last TSO training rows.
+   The second part (D = 12-28 to 12-30) has lost 12-28 to the outage and has 12-30 on reduced TSO inputs. It is
+   scored on 2027-01-03, as registered, on the days that exist.
+2. Operational: met on every issued night (resolution, no fallback, team equal to the champion, no shadow failures).
+3. Weight candidates: not due. Procedure rule 1 needs 28 scored days of `matched` at the midnight gate. With five
+   nights lost to outages, that will not be reached by the run of 2027-01-10, so the candidates are scored at the first
+   run where it holds.
+
+**Top line.** A version 2: 11 scored days (12-15 to 12-25 and 12-29, without 12-20), d_t = 0 on every one. There are
+two complete blocks (from 12-15, 6 days; from 12-22, 4 days) and the confidence sequence is [−0.350, +0.350]:
+undecided, with no claim, because A2 has not departed from the champion policy.
+
+**Diagnostics** (14 champion days, 13 shadow days, D = 12-10 to 12-24; window MAE difference against the champion,
+ct/kWh): `matched` −0.040 for the day (8 of 13 days better), by window +0.005 / −0.058 / +0.080 / −0.251 / +0.006;
+`matchedifs` +0.049; app −0.033; upstream +0.281. `matched`'s day differences range from −0.58 to +0.65, so there is
+no evidence in either direction yet.
+
+**Labels.** `matchedifs`' live record since D = 12-04 does not measure its design. Five of its 15 features are
+ICON−IFS spreads, and on the IFS-only store they are a fixed fraction of the wind speed (`docs/research/cf/REVISIONS.md`
+§4e). The ICON return is abandoned for this winter (`ICON_RETURN.md` §7). `matchedifs` is kept out of every weight
+decision and pre-registration until it runs on the inputs it was designed for. I did not switch it off through the
+policy: the nightly run does not read the policy's `shadows` field (it runs both shadows unless a command-line flag
+says otherwise). A switch-off in the policy would therefore record something that does not happen. Wiring that field
+in is a tier-2 change for the live run.
+
+**Agenda changes.** The second TSO source moves to rank 1: four issues were lost in a week, and the residual-load
+models must not be fed filled TSO rows. The shared daily level miss is re-estimated from `docs/research/cf/SYNTHESIS.md`:
+the oracle bound is 0.479 ct/kWh over 85 live-like days, and gate-known signals capture 0–10% of it, so its value is
+about 0.02. The ts-free residual-load boosters are closed as a dead end (`RL_TS.md`: blend +0.050 [−0.077, +0.159] over
+38 days, load worse in both regimes). The ICON return is closed for this winter.
+
+**Decision.** No change. No source has the record that the procedure requires, and no new policy file is written.
+
+**Questions to the owner.** Asked on 12-27; unanswered because of the restart: (1) a second TSO source plus the
+validated multi-day neighbour-price fill; (2) making the nightly run honour the policy's shadow switches. Both are
+asked again on 12-29 within the same week's budget. Their answers are recorded below when they come.
+
+**Pre-registered for the run of 2027-01-03.** (1) The holiday-load second part as registered on 2026-12-20, scored on
+the issued days of 12-29 and 12-30, with 12-30 marked as a TSO-fallback night. (2) Operational, as before; whole-cycle
+misses are counted separately from shadow failures. (3) The weight candidates are unchanged and scored from the first
+run at which `matched` has 28 scored midnight-gate days.
