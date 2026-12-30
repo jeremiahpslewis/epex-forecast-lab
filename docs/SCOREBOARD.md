@@ -107,6 +107,7 @@ backtest days). The new rows start with 2026-12-10, scored on the evening of 202
 | 2026-12-29 (Tue) | 13.503 | 1.148 | 1.149 | 1.149 | 1.494 | 1.490 | 1.010 | +0.000 | 12-27 22:01 | full TSO inputs after the outage (backfilled 12-24..12-28), no zone held, all five ok; pushed and verified on origin/main 22:01:39; weather ifs_fallback; very cheap, actual mean 4.6; champion +1.1 too high, morning rise expected too early (06-10 MAE 2.4); upstream best of the day; no RL score (12-28 not issued); `docs/live/eval_2026-12-29.md` |
 | 2026-12-30 (Wed) | | | | | | | | | 12-28 22:36 | TSO through D-2 only (12-29 not served after four fetches; --tso-through-d2, labelled); no zone held; all five ok; pushed and verified 22:36:46 |
 | 2026-12-31 (Thu) | | | | | | | | | NOT ISSUED | energy-charts unreachable (connection reset) 21:40 to 22:42 UTC; DE prices end 12-29, TSO 12-28 (D-3); no fallback in force; `docs/live/missed_2026-12-31.md` |
+| 2027-01-01 (Fri) | | | | | | | | | NOT ISSUED | energy-charts 504 on TSO and neighbour prices 21:42 to 22:34 UTC (DE prices served); TSO ends 12-28 (D-4), neighbours 12-29 (two days short); no fallback applies; `docs/live/missed_2027-01-01.md` |
 
 Members on 2026-11-29: app 1.013 / 1.000 / 1.027; champion 0.992 / 0.977 / 1.009; `matched` 0.966 / 0.914 / 0.966.
 Residual load 2026-11-28 (GW MAE): champion trees 2.05, mixed 1.35; `matched` trees 1.62, mixed 1.59.
