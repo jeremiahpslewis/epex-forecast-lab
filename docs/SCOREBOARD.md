@@ -108,6 +108,7 @@ backtest days). The new rows start with 2026-12-10, scored on the evening of 202
 | 2026-12-30 (Wed) | | | | | | | | | 12-28 22:36 | TSO through D-2 only (12-29 not served after four fetches; --tso-through-d2, labelled); no zone held; all five ok; pushed and verified 22:36:46 |
 | 2026-12-31 (Thu) | | | | | | | | | NOT ISSUED | energy-charts unreachable (connection reset) 21:40 to 22:42 UTC; DE prices end 12-29, TSO 12-28 (D-3); no fallback in force; `docs/live/missed_2026-12-31.md` |
 | 2027-01-01 (Fri) | | | | | | | | | NOT ISSUED | energy-charts 504 on TSO and neighbour prices 21:42 to 22:34 UTC (DE prices served); TSO ends 12-28 (D-4), neighbours 12-29 (two days short); no fallback applies; `docs/live/missed_2027-01-01.md` |
+| 2027-01-02 (Sat) | | | | | | | | | NOT ISSUED | energy-charts 504 and resets with brief 200s; three runs (21:37, 22:06, 22:25 UTC) all stopped at the input check; DE prices end 12-31, TSO 12-28, neighbours 12-29; `docs/live/missed_2027-01-02.md` |
 
 Members on 2026-11-29: app 1.013 / 1.000 / 1.027; champion 0.992 / 0.977 / 1.009; `matched` 0.966 / 0.914 / 0.966.
 Residual load 2026-11-28 (GW MAE): champion trees 2.05, mixed 1.35; `matched` trees 1.62, mixed 1.59.

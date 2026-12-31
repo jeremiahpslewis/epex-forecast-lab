@@ -419,3 +419,24 @@ checked_utc,day,source,series,slots,of
 2026-12-30T21:38:43+00:00,2026-12-31,smard,wind_onshore,96,96
 2026-12-30T21:38:43+00:00,2026-12-31,smard,wind_offshore,96,96
 2026-12-30T21:38:43+00:00,2026-12-31,smard,solar,96,96
+2026-12-31T21:39:38+00:00,2027-01-01,energy-charts,wind_onshore,error HTTPError,96
+2026-12-31T21:39:38+00:00,2027-01-01,energy-charts,wind_offshore,error HTTPError,96
+2026-12-31T21:39:38+00:00,2027-01-01,energy-charts,solar,error HTTPError,96
+2026-12-31T21:39:38+00:00,2027-01-01,energy-charts,load,error HTTPError,96
+2026-12-31T21:39:38+00:00,2027-01-01,smard,wind_onshore,0,96
+2026-12-31T21:39:38+00:00,2027-01-01,smard,wind_offshore,0,96
+2026-12-31T21:39:38+00:00,2027-01-01,smard,solar,0,96
+2026-12-31T22:06:38+00:00,2027-01-01,energy-charts,wind_onshore,error HTTPError,96
+2026-12-31T22:06:38+00:00,2027-01-01,energy-charts,wind_offshore,error HTTPError,96
+2026-12-31T22:06:38+00:00,2027-01-01,energy-charts,solar,error HTTPError,96
+2026-12-31T22:06:38+00:00,2027-01-01,energy-charts,load,error HTTPError,96
+2026-12-31T22:06:38+00:00,2027-01-01,smard,wind_onshore,0,96
+2026-12-31T22:06:38+00:00,2027-01-01,smard,wind_offshore,0,96
+2026-12-31T22:06:38+00:00,2027-01-01,smard,solar,0,96
+2026-12-31T22:24:58+00:00,2027-01-01,energy-charts,wind_onshore,error HTTPError,96
+2026-12-31T22:24:58+00:00,2027-01-01,energy-charts,wind_offshore,error HTTPError,96
+2026-12-31T22:24:58+00:00,2027-01-01,energy-charts,solar,error HTTPError,96
+2026-12-31T22:24:58+00:00,2027-01-01,energy-charts,load,error HTTPError,96
+2026-12-31T22:24:58+00:00,2027-01-01,smard,wind_onshore,0,96
+2026-12-31T22:24:58+00:00,2027-01-01,smard,wind_offshore,0,96
+2026-12-31T22:24:58+00:00,2027-01-01,smard,solar,0,96
