@@ -38,10 +38,19 @@ The window is 2026-10-19..2026-12-24 UTC: 67 days and 6,432 QH. It includes the 
   - hourly forward-filled to QH gives max |diff| 12–23 ct/kWh for every zone, with bias ≈ 0;
   - the quarter-hour product is exact.
 
-**Caveat on what "equal" covers:**
+**Live-time check (DAILY, 2027-01-01):**
 
-- The comparison is against the store as it was bootstrapped on 12-23. That store holds energy-charts' *final* values. It has not been checked against what energy-charts served at 21:30 on each live evening.
-- If energy-charts revises the TSO forecasts after publication, the two could differ at fetch time. The DAILY session's live snapshots, kept for 30 days, would settle this with one comparison. I have not run it, because it needs DAILY's scratch.
+- DAILY compared the D-1 rows as read live in 18 evening snapshots (12-10..12-30) against the current stores. TSO wind, solar and load and all prices have max |diff| 0, with 0% of rows changed.
+- The only exception is AT on D = 12-25, which was our own neighbour hold, not a revision.
+- So energy-charts does not revise these series after the fetch, and equality with the final store implies equality with what the live run reads.
+
+**Flat (back-filled) days in the stores:**
+
+- DAILY's flat-day scan of the current stores found three whole back-filled days: NL 2026-11-21, FR 2026-11-21 and NL 2026-12-19.
+- In the store copy I compared (bootstrapped 2026-12-23), NL 12-19 is flat and differs from SMARD, as above.
+- In that same copy, NL and FR on 11-21 are *not* flat: 95 and 93 distinct values, and they equal SMARD exactly.
+- So the 11-21 fill either entered the live stores after 12-23, or the two scans define "flat" differently. This is unresolved; diffing the two store copies for 11-21 would settle it.
+- In every case, SMARD has an ordinary day and can replace the fill.
 
 ### Completeness on the outage days
 
