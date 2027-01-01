@@ -49,7 +49,10 @@ The window is 2026-10-19..2026-12-24 UTC: 67 days and 6,432 QH. It includes the 
 - DAILY's flat-day scan of the current stores found three whole back-filled days: NL 2026-11-21, FR 2026-11-21 and NL 2026-12-19.
 - In the store copy I compared (bootstrapped 2026-12-23), NL 12-19 is flat and differs from SMARD, as above.
 - In that same copy, NL and FR on 11-21 are *not* flat: 95 and 93 distinct values, and they equal SMARD exactly.
-- So the 11-21 fill either entered the live stores after 12-23, or the two scans define "flat" differently. This is unresolved; diffing the two store copies for 11-21 would settle it.
+- Resolved (DAILY, 2027-01-01): the live stores have held flat NL and FR for local 11-21 since their first bootstrap, around 12-07/08. The back-fill has the same signature as NL 12-19: the first QH of the next day is repeated.
+- My fresh fetch on 12-23 got the real 11-21, because energy-charts serves it now. The live store refetches only missing ranges, so it kept the fill.
+- So two stores with independent histories differ, and a fresh bootstrap is not reproducible against the live store. Any replay or research store built by a fresh fetch can differ from what the live models trained on, on these days at least.
+- NL 12-19 was still flat in energy-charts' answer on 12-23. Whether energy-charts has since repaired it is unknown while its API is down.
 - In every case, SMARD has an ordinary day and can replace the fill.
 
 ### Completeness on the outage days
@@ -108,7 +111,11 @@ I recommend no new host until the weekend timing is known.
    - Record in `input_log`, per series: `source: energy-charts | smard | held`, with the SMARD filter id and file `Last-Modified`.
    - Set `inputs_fallback: {series: "smard"}` beside the existing `inputs_held`, so scoring can separate these days.
    - Forecasts keep the LIVE label: an exact-equality fallback changes no input.
-5. **Backfill:** after an outage, rewrite the missing store days from SMARD under the same gate. The strict-panel loader (`lab/research/cf/panel/load_panel.py`) already does this for DE_LU.
+5. **Repairing flat days**, two options:
+   - (a) Overwrite NL 11-21, FR 11-21 and NL 12-19 from SMARD under the equality gate.
+   - (b) A fresh bootstrap of the affected stores from energy-charts. This would repair 11-21, which energy-charts now serves correctly. It repairs 12-19 only if energy-charts has since fixed it.
+   - Either option changes training data under the deployed champion, so it goes through DAILY's store path and is logged.
+6. **Backfill:** after an outage, rewrite the missing store days from SMARD under the same gate. The strict-panel loader (`lab/research/cf/panel/load_panel.py`) already does this for DE_LU.
 
 ## What this does and does not buy
 
